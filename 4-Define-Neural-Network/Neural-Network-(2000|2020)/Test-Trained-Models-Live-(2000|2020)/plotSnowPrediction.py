@@ -9,11 +9,24 @@ from datetime import date
 
 #Anchor every path to this file, a relative savefig would otherwise land wherever the script was launched from
 THIS_DIR = os.path.dirname(os.path.abspath(__file__))
-NETWORK_ROOT = os.path.dirname(THIS_DIR)
-PROJECT_DIR = os.path.dirname(NETWORK_ROOT)
-#Generated-Figures sits one level above the git directory so plotted output is never committed
-FIGURE_DIR = os.path.join(os.path.dirname(PROJECT_DIR), 'Generated-Figures', 'Plotted-Snow-Prediction')
 PREDICTION_FILE = os.path.join(THIS_DIR, 'rollingSnowPredictions(2000|2020).npy')
+
+#Generated-Figures sits above the git directory so plotted output is never committed. Counting ../
+#levels breaks silently every time the folders are rearranged, writing figures into the repo instead,
+#so walk up from this script and use the first real Generated-Figures folder found
+def locateFigureFolder(startDir):
+    searchDir = startDir
+    while True:
+        candidateFolder = os.path.join(searchDir, 'Generated-Figures')
+        if os.path.isdir(candidateFolder):
+            return os.path.join(candidateFolder, 'Plotted-Snow-Prediction')
+        parentDir = os.path.dirname(searchDir)
+        #Stop at the filesystem root rather than looping forever
+        if parentDir == searchDir:
+            raise FileNotFoundError(f'No Generated-Figures folder found above {startDir}')
+        searchDir = parentDir
+
+FIGURE_DIR = locateFigureFolder(THIS_DIR)
 
 #Each prediction holds 4 values, [date, expected snow, amount if snowing, chance of snow]
 VALUES_PER_PREDICTION = 4

@@ -15,10 +15,9 @@ from retry_requests import retry
 
 #Resolve paths off this file so the script runs from any working directory
 THIS_DIR = os.path.dirname(os.path.abspath(__file__))
-#The model and training folders are siblings of this script's folder, not children of it
-NETWORK_ROOT = os.path.dirname(THIS_DIR)
-MODEL_DIR = os.path.join(NETWORK_ROOT, 'Save-Trained-Models')
-NETWORK_DEFINITION = os.path.join(NETWORK_ROOT, 'Train-Models', 'NeuralNetwork(2000|2020).py')
+#This script sits inside the model folder, which holds both the checkpoint and the network definition
+MODEL_DIR = os.path.dirname(THIS_DIR)
+NETWORK_DEFINITION = os.path.join(MODEL_DIR, 'NeuralNetwork(2000|2020).py')
 
 washingtonLat, washingtonLong = 44.2705, -71.30325
 
@@ -47,6 +46,8 @@ GRAVITY = 9.80665
 #The training file name holds parentheses and a pipe, so import it by path rather than by module name
 #Loading it this way means the network class and the column order come from one source of truth
 def loadNetworkDefinition():
+    if not os.path.exists(NETWORK_DEFINITION):
+        raise FileNotFoundError(f'Cannot find the network definition this model was built with: {NETWORK_DEFINITION}')
     spec = importlib.util.spec_from_file_location('snowNetworkDefinition', NETWORK_DEFINITION)
     definition = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(definition)
@@ -262,7 +263,7 @@ if __name__ == '__main__':
                 nonOverlappingDays.append([windowPredictedDays.index(windowDay), windowDay])
         #Replace old predictions
         for dayInfo in overlappingDays:
-            currentPredictions[dayInfo[0]] = windowPredictions[dayInfo[1]] #Put the more up to date window prediction in palce of the other prediction
+            currentPredictions[dayInfo[0]] = windowPredictions[dayInfo[1]] #Put the more up to date window prediction in place of the other prediction
         #Add on new prediction days
         for dayInfo in nonOverlappingDays:
             #axis=0 appends a whole row, without it np.append flattens the log into a single 1D list

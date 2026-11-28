@@ -13,7 +13,6 @@ import time
 import os
 from dotenv import load_dotenv
 from datetime import date
-from plyer import notification
 
 #CDS API - Pressure and Surface Level Data - 60/62 Input Metrics
 weatherClient = cdsapi.Client()
@@ -46,6 +45,11 @@ def main():
     yearOI = inputs.year_of_interest
     #NECESSARY CONTEXT AND SPECIFICATIONS
     washingtonLat, washingtonLong = 44.2705, -71.30325
+
+    # **** ACCESS FULL YEAR CDS API DATA ****
+    #Temporary time tracking variable to analyze request timeline
+    startTime = 0 #To be reset at the start of month request
+    endTime = 0 #To be reset at the end of month request
     #Define presure specifications to direct the data selection loop to only search for instances of certain variables at certain specified levels
     levelsSpec = [('t', 850, 'T_850'), ('t', 700, 'T_700'), ('t', 500, 'T_500'),('r', 700, 'RH_700'), ('q', 700, 'Q_700'), ('z', 500, 'Z_500'), ('u', 850, 'U_850'), ('v', 850, 'V_850'),]
     #Define surface specifications such that data can be tagged during these early stage tests, this will not be necessary in the future
@@ -53,10 +57,15 @@ def main():
     #ACCESS DATA FROM EACH MONTH, COMBINE FOR YEARLY DATA
     fullYearOfData = np.array([], dtype=object)
     for month in range(1,13): #Selects for only one month, temp code that will be switched for full year of months (1,13)
+        #Print for request start up
+        if(month==1):
+            print(f"------{yearOI} CDS API Calls Started------")
+        #Loop through requests
         daysInMonth = monthDays(month, yearOI)
         fullMonthOfData = [] #Clear previous daily weather metric and ouput vectors for a month
         # **** CDS API CALLS ****
         #PRESSURE LEVEL REQUEST
+        startTime = time.perf_counter() #Begin to track time from first request below
         pressureRequest = {
             'product_type': ['reanalysis'],
             'variable': ['temperature', 'relative_humidity', 'specific_humidity', 'geopotential', 'u_component_of_wind', 'v_component_of_wind'],
@@ -77,6 +86,7 @@ def main():
             'data_format': 'netcdf',
         }
         weatherClient.retrieve('reanalysis-era5-single-levels', singleRequest, os.path.join(NCDF_DIR, f'era5_sl_{yearOI}_{month}.nc'))  #Network Common Data Form (Binary)
+        endTime = time.perf_counter() #Mark end time once final month request finishes
         # **** READ AND RECORD CDS DATA ****
         dsLevels = xr.open_dataset(os.path.join(NCDF_DIR, f'era5_pl_{yearOI}_{month}.nc'))
         dsSurface = xr.open_dataset(os.path.join(NCDF_DIR, f'era5_sl_{yearOI}_{month}.nc'))
@@ -103,9 +113,14 @@ def main():
         monthArray = np.empty(len(fullMonthOfData), dtype=object)
         monthArray[:] = fullMonthOfData
         fullYearOfData = np.concatenate((fullYearOfData, monthArray))
+        #PRINT REQUEST TIME
+        print(f"-----Month {month} CDS API Request Done | Time: {(endTime-startTime)/60} Minutes-----")
+    print(f"------{yearOI} CDS API Calls Started------")
+
     # **** ACCESS FULL YEAR GHCND DATA ****
-    fullDataGHCND = [] #Will eventually feed into the fullYearOfData numpy array
+    fullDataGHCND= [] #Will eventually feed into the fullYearOfData numpy array
     offset = 1
+    print(f"------{yearOI} GHCND Call Started------")
     while True:
         for attemptedCall in range(7): #Attempt to call 5 times
             time.sleep(1)
@@ -115,7 +130,7 @@ def main():
                     params={
                     'datasetid': 'GHCND',
                     'stationid': 'GHCND:USW00014755',
-                    'datatypeid': ['TMIN', 'TMAX', 'SNOW'],
+                    'datatypeid': ['SNOW'],
                     'startdate': f'{yearOI}-01-01',
                     'enddate': f'{yearOI}-12-31', #Access for the single month of data
                     'units': 'metric',
@@ -140,21 +155,23 @@ def main():
         if len(results)<1000:
             break #Final break when fullDataGHCND is entirely filled with essential weather metric and resulting snow data
         offset+=1000
+    print(f"------{yearOI} GHCND Call Finished------")
     # **** PARSE AND GROUP GHCND DATA ****
     byDateGHCND = {} #Formated into [date, [tmin, val], [tmax,val], [snow,val]] for each date
     for dataRow in fullDataGHCND: #dataRow has the 3 data points grouped into date
         day = date.fromisoformat(dataRow['date'][:10])
         datatype = dataRow['datatype']
         value = dataRow['value']
-        if datatype in ('TMIN', 'TMAX', 'SNOW'):
+        if datatype in ('SNOW'):
             byDateGHCND.setdefault(day,[]).append((datatype, value)) #Tag each data point
+    
     # ***** COMBINE GHCND DATA WITH FULL YEAR CDS DATA ****
     #Loop through every day in the year and check
     dateToIndex = {row[0]: i for i, row in enumerate(fullYearOfData)}
     for day in byDateGHCND:
         #Fix data formating in each daily byDateGHCND
         dayDataDictionary = dict(byDateGHCND[day])
-        dataToAppendGHCND = (dayDataDictionary.get('TMIN'), dayDataDictionary.get('TMAX'), dayDataDictionary.get('SNOW'))
+        dataToAppendGHCND = (dayDataDictionary.get('SNOW'))
         #Input the 'day' into the fullYearOfData
         index = dateToIndex.get(day)
         if(index is not None): #Date matching check:
@@ -169,12 +186,10 @@ def buildingParser():
 
 if __name__ == '__main__':
     results, year= main()
-    print(results[0]) #Print a single sample of day level data from the results of data collection and combination
+    if(len(results[0])==57): #If the correct amount of data collected
+        print(f"-----{year} Data Collected Successfully-----")
+    else:
+        print(f"-----Length Of Input Vector Incorrect | Length Is {len(results[0])}/57-----")
     SAVED_WEATHER_DATA_DIR = 'Yearly-Weather-Storage'
     os.makedirs(SAVED_WEATHER_DATA_DIR, exist_ok=True)
     np.save(os.path.join(SAVED_WEATHER_DATA_DIR, f'mtWashingtonAllWeather{year}.npy'), results, allow_pickle=True)
-    # notification.notify(
-    #     title="Script Finished",
-    #     message="Your Python script has completed running.",
-    #     timeout=10  # Duration in seconds
-    # ) 

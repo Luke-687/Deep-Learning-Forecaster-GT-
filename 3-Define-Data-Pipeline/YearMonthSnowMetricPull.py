@@ -13,7 +13,6 @@ import time
 import os
 from dotenv import load_dotenv
 from datetime import date
-from plyer import notification
 
 #CDS API - Pressure and Surface Level Data - 60/62 Input Metrics
 weatherClient = cdsapi.Client()
@@ -191,8 +190,3 @@ if __name__ == '__main__':
     SAVED_WEATHER_DATA_DIR = 'Yearly-Weather-Storage'
     os.makedirs(SAVED_WEATHER_DATA_DIR, exist_ok=True)
     np.save(os.path.join(SAVED_WEATHER_DATA_DIR, f'mtwashingtonTestFullDataPull({year}-{month}).npy'), results, allow_pickle=True)
-    notification.notify(
-        title="Script Finished",
-        message="Your Python script has completed running.",
-        timeout=10  # Duration in seconds
-    )   

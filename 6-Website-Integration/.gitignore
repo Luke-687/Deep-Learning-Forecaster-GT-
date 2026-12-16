@@ -1,0 +1,3 @@
+# Regenerated on every run: Python bytecode and the Open-Meteo request cache
+__pycache__/
+.cache.sqlite

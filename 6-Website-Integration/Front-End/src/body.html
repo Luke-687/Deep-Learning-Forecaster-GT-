@@ -1,0 +1,229 @@
+<body>
+<header class="topbar">
+  <a class="brand" href="#/home" aria-label="Summit Stake home">
+    <span data-pixel="badge" aria-hidden="true"></span>
+    <span class="wordmark">SUMMIT <em>STAKE</em></span>
+  </a>
+  <nav class="trails" aria-label="Pages">
+    <a href="#/home" data-page="home" title="Green circle: easiest"><span class="sym" data-pixel="circle" aria-hidden="true"></span><span class="lbl">HOME</span></a>
+    <a href="#/mountain" data-page="mountain" title="Blue square: more difficult"><span class="sym" data-pixel="square" aria-hidden="true"></span><span class="lbl">MOUNTAIN</span></a>
+    <a href="#/slabs" data-page="slabs" title="Black diamond: most difficult"><span class="sym" data-pixel="diamond" aria-hidden="true"></span><span class="lbl">SLABS</span></a>
+    <a href="#/docs" data-page="docs" title="Double black diamond: experts only"><span class="sym" data-pixel="ddiamond" aria-hidden="true"></span><span class="lbl">DOCS</span></a>
+  </nav>
+  <div class="bar-right">
+    <span class="datechip" id="dateChip"></span>
+    <!--<BENCH>--><button class="px-btn" id="benchToggle" aria-controls="bench" aria-expanded="true">BENCH</button><!--</BENCH>-->
+  </div>
+</header>
+
+<div class="shell" id="shell">
+<main>
+
+<!-- ============================================================ HOME: title screen -->
+<section id="page-home" class="page" aria-label="Home">
+  <div id="hero">
+    <h1 class="sr-only">Summit Stake: today's snowfall on the Mount Washington summit and Tuckerman Ravine stakes</h1>
+    <div class="hero-stage">
+      <canvas id="scene" role="img" aria-label="Pixel-art scene: two wooden snow stakes, the summit stake and the Tuckerman Ravine stake, with snow piled to today's projection"></canvas>
+    </div>
+
+    <div class="hud">
+      <div class="cards" role="group" aria-label="Projected snow today" aria-live="polite">
+        <div class="card sum">
+          <canvas class="thumb" id="thumbS" width="40" height="26" aria-hidden="true"></canvas>
+          <div class="who"><span class="abbr">SUM</span><b>SUMMIT</b><small>6,288 FT</small></div>
+          <div class="pts"><em>PROJECTED</em><span id="scoreS">00.0</span><small>IN</small></div>
+          <div class="bar"><i id="barS"></i></div>
+        </div>
+        <div class="card tuc">
+          <canvas class="thumb" id="thumbT" width="40" height="26" aria-hidden="true"></canvas>
+          <div class="who"><span class="abbr">TUC</span><b>TUCKERMAN</b><small>BOWL 4,660 FT</small></div>
+          <div class="pts"><em>PROJECTED</em><span id="scoreT">00.0</span><small>IN</small></div>
+          <div class="bar"><i id="barT"></i></div>
+        </div>
+      </div>
+      <div class="outlook" role="group" aria-label="14-day outlook: pick a day">
+        <button class="px-btn ghost oarrow" id="oPrev" aria-label="Previous day"><span class="ico" data-icon="left" aria-hidden="true"></span></button>
+        <div class="odays" id="oDays"></div>
+        <button class="px-btn ghost oarrow" id="oNext" aria-label="Next day"><span class="ico" data-icon="play" aria-hidden="true"></span></button>
+      </div>
+      <div class="bug-sub"><span id="statusChip">FINAL</span><span id="heroDate">SAT NOV 28</span><span>WIND LOAD <b id="tuckFactor">x1.34</b></span><span class="test" id="hLink">TEST DATA</span></div>
+    </div>
+
+    <a class="px-btn ghost docbtn" href="#/docs"><span class="ico" data-icon="gem" aria-hidden="true"></span>INSTRUCTION BOOKLET</a>
+
+    <button class="px-btn red replay" id="replay" aria-label="Replay the snowfall"><span class="ico" data-icon="replay" aria-hidden="true"></span>REPLAY</button>
+  </div>
+</section>
+
+<!-- ============================================================ MOUNTAIN -->
+<section id="page-mountain" class="page" aria-label="Mountain" hidden>
+  <div class="pagewrap">
+    <div class="pagehead">
+      <div class="stagecard"><span class="stg"><span data-pixel="square" aria-hidden="true"></span>STAGE 2</span><h1>THE MOUNTAIN</h1></div>
+      <div class="dialog px-panel cream"><p>A live 3D model of the Presidential Range on real USGS terrain. On a snowy day it snows here all day: the storm starts on the summit cone and works its way down. Nothing melts, so every earlier day's snow is still on the ground.</p><span class="more blink" aria-hidden="true"><span class="ico" data-icon="down" aria-hidden="true"></span></span></div>
+    </div>
+    <div class="screen px-panel">
+      <div id="viewer">
+        <canvas id="view" class="pixel" tabindex="0" aria-label="3D model of Mount Washington. Drag to orbit, right-drag to pan, scroll to zoom."></canvas>
+        <div id="labels"></div>
+        <div id="meter" class="px-panel" aria-label="Snow meter">
+          <div id="meterReadout">
+            <div class="rd"><span class="k">TOTAL SNOW</span><div class="v"><span class="big" id="totalIn">0.0</span><span class="unit">IN</span></div><div class="cm" id="totalCm">0.0 CM</div></div>
+            <div class="rd today"><span class="k">TODAY</span><div class="v"><span class="big" id="todayIn">+0.0</span><span class="unit">IN</span></div><div class="cm" id="todayOf">OF 0.0 IN DUE</div></div>
+          </div>
+          <div id="gauge"><div id="tube"><div id="fillQueued"></div><div id="fill"></div><div id="fillBase"></div></div><div id="ticks"></div></div>
+          <div class="gkey" aria-hidden="true"><span><i class="kb"></i>OLD</span><span><i class="kt"></i>TODAY</span></div>
+          <div id="meterStats">
+            <div class="mstat"><span>TIME</span><span id="mClock">12:00</span></div>
+            <div class="mstat"><span>RATE</span><span id="rateNow">0.0/MIN</span></div>
+            <div class="mstat"><span>TO COME</span><span id="queuedTotal">0.00</span></div>
+            <div class="mstat"><span>TUC TOTAL</span><span id="mTuck">0.00</span></div>
+          </div>
+        </div>
+        <button class="px-btn ghost" id="mReset" aria-label="Reset the view" title="Reset the view" hidden><span class="ico" data-icon="reset" aria-hidden="true"></span></button>
+        <div id="loading"><div class="blink">LOADING THE PRESIDENTIAL RANGE</div><div id="loadHelp" style="display:none;max-width:420px">Still loading. The 3D view needs an internet connection to fetch three.js from cdn.jsdelivr.net, and a browser with WebGL 2.</div></div>
+      </div>
+      <div class="caption"><b>MT. WASHINGTON, N.H.</b><span>16 x 16 km, seen from the east</span><span>The sun sits where it is over the summit right now</span><span>Drag to orbit, scroll to zoom, hover for depth</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ SLABS: Tuckerman wind and storm slab projection -->
+<section id="page-slabs" class="page" aria-label="Slab projection" hidden>
+  <div class="pagewrap">
+    <div class="pagehead">
+      <div class="stagecard"><span class="stg"><span data-pixel="diamond" aria-hidden="true"></span>STAGE 3</span><h1>SLABS</h1></div>
+      <div class="dialog px-panel cream"><p>EXPERIMENTAL: this is not an avalanche forecast. It projects the two slab problems the weather builds in Tuckerman Ravine, wind slab and storm slab, for each of the next 14 days from the snowfall forecast and the wind. Read the Mount Washington Avalanche Center before you go.</p><span class="more blink" aria-hidden="true"><span class="ico" data-icon="down" aria-hidden="true"></span></span></div>
+    </div>
+
+    <div class="avy-days" id="aDays" role="group" aria-label="Projected slab risk for each of the next 14 days"></div>
+    <ol class="avy-scale" aria-label="North American avalanche danger scale">
+      <li style="--c:#50b848"><b>1</b>LOW</li><li style="--c:#fff200"><b>2</b>MODERATE</li><li style="--c:#f7941e"><b>3</b>CONSIDERABLE</li><li style="--c:#ed1c24;--i:#fff"><b>4</b>HIGH</li><li style="--c:#8a3fbf;--i:#fff"><b>5</b>EXTREME</li>
+      <li class="cau-key"><span class="ico" aria-hidden="true"></span>HIGH RISK</li>
+    </ol>
+
+    <article class="avy-brief px-panel cream" aria-live="polite">
+      <header class="ab-top"><h2 id="aDate">FRIDAY, DECEMBER 4</h2><span class="conf" id="aConf"></span></header>
+      <div class="ab-grid">
+        <div class="ab-main">
+          <div class="ab-level" id="aLevel">
+            <div class="num" id="aNum">47</div>
+            <div class="txt"><span class="k" id="aIdx">SLAB INDEX · 47 OF 100</span><b id="aName">LEVEL 3 OF 5 · CONSIDERABLE</b>
+              <span class="ixbar" aria-hidden="true"><i style="--c:#50b848"></i><i style="--c:#fff200"></i><i style="--c:#f7941e"></i><i style="--c:#ed1c24"></i><i style="--c:#8a3fbf"></i><em id="aMark"></em></span>
+              <span class="d" id="aTrend"></span></div>
+          </div>
+          <p class="ab-head" id="aHead"></p>
+          <p class="ab-say" id="aSay"></p>
+        </div>
+        <div class="ab-side"><h3>THE TWO SLABS</h3><ul class="ab-probs" id="aProbs"></ul></div>
+      </div>
+    </article>
+
+    <div class="avy-terrain px-panel">
+      <div class="at-head"><h3>WHERE IT LOADS</h3><span>Every slope over 30° in the ravine, rated for its own aspect and steepness</span></div>
+      <div class="at-map"><canvas id="avyMap" role="img"></canvas></div>
+      <div class="at-key" id="aKey"></div>
+      <ol class="avy-routes" id="aRoutes" aria-label="The four major ski routes"></ol>
+    </div>
+
+    <!--__WIP_CHART_HTML__-->
+
+    <div class="warn">
+      <span class="ico" data-icon="warn" aria-hidden="true"></span>
+      <div><h2>THIS IS NOT AN AVALANCHE FORECAST</h2>
+        <p>It projects two problems, wind slab and storm slab, from forecast snow and wind. Ratings for Tuckerman come from the <a href="https://www.mountwashingtonavalanchecenter.org/" target="_blank" rel="noopener">Mount Washington Avalanche Center</a>, who look at the snow itself. Read their forecast and the <a href="https://www.mountwashington.org/" target="_blank" rel="noopener">Mount Washington Observatory</a>'s Higher Summits Forecast before entering the ravine, and carry a beacon, shovel and probe.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ DOCS: the instruction booklet -->
+<section id="page-docs" class="page" aria-label="Documentation" hidden>
+  <div class="pagewrap">
+    <div class="pagehead">
+      <div class="stagecard"><span class="stg"><span data-pixel="ddiamond" aria-hidden="true"></span>STAGE 4</span><h1>THE BOOKLET</h1></div>
+      <div class="dialog px-panel cream"><p>Everything about the model will live here: the data, the network, how it was trained and tested, and a free demo of an earlier version you can run yourself. For now the pages are blank.</p><span class="more blink" aria-hidden="true"><span class="ico" data-icon="down" aria-hidden="true"></span></span></div>
+    </div>
+    <div class="docs">
+      <div class="manual" aria-hidden="true">
+        <div class="no">INSTRUCTION BOOKLET No. 1</div>
+        <h2>SUMMIT STAKE<i>DAILY SNOWFALL AT 6,288 FT</i></h2>
+        <canvas id="manualArt"></canvas>
+        <div class="foot-note"><span>EDITION 0</span><span>IN PREPARATION</span></div>
+      </div>
+      <div class="toc px-panel cream">
+        <h2>CONTENTS</h2>
+        <p>Chapters will appear here as they're written.</p>
+        <ol>
+          <li><div class="line"><b>WHAT THE MODEL PREDICTS</b><i></i><em>SOON</em></div><span>Daily new snowfall at the summit, and what a projection means.</span></li>
+          <li><div class="line"><b>THE DATA</b><i></i><em>SOON</em></div><span>ERA5 reanalysis and the summit's daily station record.</span></li>
+          <li><div class="line"><b>THE NETWORK</b><i></i><em>SOON</em></div><span>The two-head hurdle design: will it snow, and how much.</span></li>
+          <li><div class="line"><b>TRAINING AND TESTING</b><i></i><em>SOON</em></div><span>How the model was fit and how well it does.</span></li>
+          <li><div class="line"><b>THE TUCKERMAN ADJUSTMENT</b><i></i><em>SOON</em></div><span>Carrying summit snow into the ravine with wind-transport physics.</span></li>
+          <li class="demo"><div class="line"><b>FREE MODEL DEMO</b><i></i><em>COMING</em></div><span>Run an earlier version of the model in your browser.</span></li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<!--<BENCH>-->
+<!-- ============================================================ TEST BENCH: options menu -->
+<aside id="bench" class="bench" aria-label="Test bench">
+  <div class="bench-head px-panel">
+    <h2>TEST BENCH</h2>
+    <button class="px-btn ghost bench-close" id="benchClose" aria-label="Close the test bench"><span class="ico" data-icon="close" aria-hidden="true"></span></button>
+    <p id="bIntro">Type in 14 days of snow by hand. Pick a day to edit it. Every page shows the day you pick: both stakes and the 3D mountain.</p>
+    <span class="test" id="bLink">NO MODEL LINKED</span>
+  </div>
+
+  <div class="plate px-panel">
+    <div class="flabel">OUTLOOK<span id="bRel">TODAY</span></div>
+    <div class="stepper"><button class="px-btn" id="dPrev" aria-label="Previous day"><span class="ico" data-icon="left" aria-hidden="true"></span></button><output id="dVal" aria-live="polite">SAT NOV 28</output><button class="px-btn" id="dNext" aria-label="Next day"><span class="ico" data-icon="play" aria-hidden="true"></span></button></div>
+    <div class="bcal" id="bDays" role="group" aria-label="Pick a day to edit"></div>
+    <div class="row2"><button class="px-btn ghost" id="bCopyNext">COPY TO NEXT</button><button class="px-btn ghost" id="bClearAll">CLEAR ALL</button></div>
+  </div>
+
+  <div class="plate px-panel">
+    <div class="flabel">SUMMIT SNOW<span>INCHES</span></div>
+    <div class="amount">
+      <button class="px-btn" id="bMinus" aria-label="Less snow"><span class="ico" data-icon="minus" aria-hidden="true"></span></button>
+      <label class="lcd"><input id="bTotal" type="number" min="0" max="60" step="0.1" inputmode="decimal" aria-label="Summit snowfall in inches"><em>IN</em></label>
+      <button class="px-btn" id="bPlus" aria-label="More snow"><span class="ico" data-icon="plus" aria-hidden="true"></span></button>
+    </div>
+    <input id="bTotalRange" type="range" min="0" max="30" step="0.1" aria-label="Summit snowfall slider">
+    <div class="flabel" style="margin-top:calc(var(--p) * 4)">CHANCE<span id="bChanceVal">80%</span></div>
+    <input id="bChance" type="range" min="0" max="100" step="5" aria-label="Chance of snow">
+  </div>
+
+  <div class="plate px-panel">
+    <div class="flabel">WIND<span id="bWindVal">45 MPH W</span></div>
+    <input id="bWind" type="range" min="0" max="110" step="1" aria-label="Wind speed in mph">
+    <div class="seg" id="bDirs" style="--cols:3;margin-top:calc(var(--p) * 3)"><button class="px-btn ghost" data-d="0">N</button><button class="px-btn ghost" data-d="315">NW</button><button class="px-btn ghost" data-d="270">W</button><button class="px-btn ghost" data-d="225">SW</button><button class="px-btn ghost" data-d="180">S</button><button class="px-btn ghost" data-d="90">E</button></div>
+    <p class="benchnote" id="bTuckNote"></p>
+  </div>
+
+  <div class="plate px-panel">
+    <div class="flabel">HIGH<span id="bHiVal">21°F</span></div>
+    <input id="bHi" type="range" min="-30" max="60" step="1" aria-label="Daytime high in degrees Fahrenheit">
+    <div class="flabel" style="margin-top:calc(var(--p) * 4)">LOW<span id="bLoVal">12°F</span></div>
+    <input id="bLo" type="range" min="-40" max="50" step="1" aria-label="Overnight low in degrees Fahrenheit">
+    <div class="flabel" style="margin-top:calc(var(--p) * 4)">RAIN<span id="bRainVal">0.00 IN</span></div>
+    <input id="bRain" type="range" min="0" max="2" step="0.05" aria-label="Rain in inches">
+    <p class="benchnote">Forecast weather for the avalanche page. The snow model never sees it.</p>
+  </div>
+
+  <div class="plate px-panel">
+    <div class="flabel">SNOWFALL<span>10 IN/MIN, <span id="bTime">39 SEC</span></span></div>
+    <button class="px-btn red runbtn" id="bReplay"><span class="ico" data-icon="replay" aria-hidden="true"></span>REPLAY</button>
+    <div class="row2"><button class="px-btn ghost" id="bFull">SKIP TO END</button><button class="px-btn ghost" id="bClear">CLEAR DAY</button></div>
+    <div class="livebox"><div>ON STAKE<b id="bSoFar">0.0</b></div><div>STATUS<b id="bStatus">FINAL</b></div></div>
+  </div>
+  <p class="benchnote">Saved in this browser.</p>
+</aside>
+<!--</BENCH>-->
+</div>
+<!--<BENCH>--><div class="scrim" id="scrim"></div><!--</BENCH>-->
+<div id="tip"></div>

@@ -1,0 +1,63 @@
+Fitting the TCWV correction on the months carrying both a served and a calculated column
+  No month carried both a served and a calculated column, every column is integrated on one consistent scale
+
+-----Pulling 2016 From The Open Meteo jma_seamless Forecast Archive-----
+    columnLevels 2016-08 ConnectionError, backing off
+    columnLevels 2016-08 ConnectionError, backing off
+  grid point elevation 1908 m, 192 complete days, 12 month(s) with an integrated water vapour column
+  target: 90.1% dry, mean 5.4 mm, max 269 mm
+-----2016 Open Meteo Data Collected Successfully-----
+
+-----Pulling 2017 From The Open Meteo jma_seamless Forecast Archive-----
+    forecastArchive 2017-11 ReadTimeout, backing off
+  grid point elevation 1908 m, 202 complete days, 12 month(s) with an integrated water vapour column
+  target: 88.1% dry, mean 4.1 mm, max 173 mm
+-----2017 Open Meteo Data Collected Successfully-----
+
+-----Pulling 2018 From The Open Meteo jma_seamless Forecast Archive-----
+  grid point elevation 1908 m, 190 complete days, 12 month(s) with an integrated water vapour column
+  target: 91.1% dry, mean 6.7 mm, max 381 mm
+-----2018 Open Meteo Data Collected Successfully-----
+
+-----Pulling 2019 From The Open Meteo jma_seamless Forecast Archive-----
+  grid point elevation 1908 m, 177 complete days, 12 month(s) with an integrated water vapour column
+  target: 88.1% dry, mean 3.1 mm, max 94 mm
+-----2019 Open Meteo Data Collected Successfully-----
+
+-----Pulling 2020 From The Open Meteo jma_seamless Forecast Archive-----
+  grid point elevation 1908 m, 189 complete days, 12 month(s) with an integrated water vapour column
+  target: 85.2% dry, mean 5.3 mm, max 351 mm
+-----2020 Open Meteo Data Collected Successfully-----
+
+-----Pulling 2021 From The Open Meteo jma_seamless Forecast Archive-----
+    columnLevels 2021-04 ReadTimeout, backing off
+  grid point elevation 1908 m, 184 complete days, 12 month(s) with an integrated water vapour column
+  target: 92.9% dry, mean 2.2 mm, max 127 mm
+-----2021 Open Meteo Data Collected Successfully-----
+
+-----Pulling 2022 From The Open Meteo jma_seamless Forecast Archive-----
+  grid point elevation 1908 m, 203 complete days, 12 month(s) with an integrated water vapour column
+  target: 88.7% dry, mean 2.2 mm, max 104 mm
+-----2022 Open Meteo Data Collected Successfully-----
+
+-----Pulling 2023 From The Open Meteo jma_seamless Forecast Archive-----
+  grid point elevation 1908 m, 189 complete days, 12 month(s) with an integrated water vapour column
+  target: 85.7% dry, mean 3.5 mm, max 145 mm
+-----2023 Open Meteo Data Collected Successfully-----
+
+-----Pulling 2024 From The Open Meteo jma_seamless Forecast Archive-----
+    forecastArchive 2024-01 ReadTimeout, backing off
+    columnLevels 2024-10 ReadTimeout, backing off
+  grid point elevation 1908 m, 194 complete days, 12 month(s) with an integrated water vapour column
+  target: 92.3% dry, mean 4.3 mm, max 216 mm
+-----2024 Open Meteo Data Collected Successfully-----
+
+-----Pulling 2025 From The Open Meteo jma_seamless Forecast Archive-----
+  grid point elevation 1908 m, 185 complete days, 12 month(s) with an integrated water vapour column
+  target: 90.3% dry, mean 2.3 mm, max 99 mm
+-----2025 Open Meteo Data Collected Successfully-----
+
+-----Pulling 2026 From The Open Meteo jma_seamless Forecast Archive-----
+  grid point elevation 1908 m, 204 complete days, 12 month(s) with an integrated water vapour column
+  target: 90.7% dry, mean 1.7 mm, max 89 mm
+-----2026 Open Meteo Data Collected Successfully-----

@@ -1,7 +1,7 @@
 #===== PROJECT OVERVIEW =====
 #Created: Luke O'Callaghan, 12/14/26
 #Purpose: The pieces of the 1980 to 2020 snow network needed to run a saved checkpoint on the website: the hurdle architecture, the input column order, the normalizer, the prediction heads, and the checkpoint loader.
-#Notes: Copied line for line from 4-Define-Neural-Network/Neural-Network-(1980|2020)/NeuralNetwork(1980|2020).py so folder 6 runs on its own without importing the training script, which reads its training arrays the moment it is imported. If the architecture there changes, copy the change here too. Built with Claude Code.
+#Notes: Copied line for line from 4-Define-Neural-Network/ERA5-Model/Neural-Network-(1980|2020)/NeuralNetwork(1980|2020).py so folder 6 runs on its own without importing the training script, which reads its training arrays the moment it is imported. If the architecture there changes, copy the change here too. Built with Claude Code.
 
 import numpy as np
 import torch

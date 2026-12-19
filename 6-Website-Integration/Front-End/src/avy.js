@@ -7,9 +7,6 @@
 Object.assign(ICON_COL, { i: '#d2ebf4', s: '#86bcd9', l: '#7fb6d6' });
 Object.assign(ICONS, {
   warn: ['....k....', '...kyk...', '...kyk...', '..kykyk..', '..kykyk..', '.kyykyyk.', '.kyyyyyk.', 'kyyykyyyk', 'kkkkkkkkk'],   // the warning panel's sign
-  // the caution sign for high-risk days: a finer 13 × 11 drawing
-  caution: ['......k......', '.....kyk.....', '.....kyk.....', '....kykyk....', '....kykyk....', '...kyykyyk...', '...kyykyyk...',
-    '..kyyyyyyyk..', '..kyyykyyyk..', '.kyyyyyyyyyk.', 'kkkkkkkkkkkkk'],
   // the two problems, drawn for an ink tile: snow falling onto a slab; wind streaming over a ridge into a lee pillow
   pStorm: ['...wwww......', '..wiiiiwww...', '.wiiiiiiiiw..', 'wiiiiiiiiiiw.', '.wwwwwwwwww..', '.............', '..w...w...w..',
     '....w...w...w', '..w...w...w..', 'wwwwwwwwwwwww', 'mmmmmmmmmmmmm'],
@@ -109,21 +106,20 @@ function pixCanvas(cv) {
 }
 const pixScale = () => innerWidth < 700 ? Math.max(2, K - 1) : K;
 
-// ---------- the 14 tiles: colour alone, and the caution sign on high-risk days ----------
-const avTiles = dayCells($('aDays'), 'adt', () => '<span class="dw"></span><b><span class="cau" aria-hidden="true"></span></b>', 7);
+// ---------- the 14 tiles: the level's colour and its number ----------
+const avTiles = dayCells($('aDays'), 'adt', () => '<span class="dw"></span><b><em class="lvn" aria-hidden="true"></em></b>', 7);
 
 function syncAvy() {
   AV = assess();
-  const i0 = SS.dayIndex, o = AV[i0], cau = pixelSVG(ICONS.caution, Math.max(2, K - 1));    // about two thirds of the tile's colour block
-  document.querySelector('.cau-key .ico').innerHTML = cau;
+  const i0 = SS.dayIndex, o = AV[i0];
   AV.forEach((a, i) => {
-    const t = avTiles[i], L = DANGER[a.level], hot = a.level >= 4;
-    t.style.setProperty('--c', L.c);
-    t.setAttribute('aria-pressed', String(i === i0)); t.classList.toggle('today', i === 0); t.classList.toggle('hot', hot);
+    const t = avTiles[i], L = DANGER[a.level];
+    t.style.setProperty('--c', L.c); t.style.setProperty('--i', L.ink);
+    t.querySelector('.lvn').textContent = a.level;                                  // the risk level, 1-5, on its colour
+    t.setAttribute('aria-pressed', String(i === i0)); t.classList.toggle('today', i === 0);
     t.querySelector('.dw').innerHTML = `<i>${shortDate(a.d.date).split(' ')[0]} </i>${+a.d.date.slice(8)}`;
-    t.querySelector('.cau').innerHTML = hot ? cau : '';
     t.title = `${shortDate(a.d.date)}: slab index ${a.index}, ${L.n.toLowerCase()}`;
-    t.setAttribute('aria-label', `${shortDate(a.d.date)}: slab index ${a.index} of 100, level ${a.level} of 5, ${L.n.toLowerCase()}${hot ? ', high risk' : ''}`);
+    t.setAttribute('aria-label', `${shortDate(a.d.date)}: slab index ${a.index} of 100, level ${a.level} of 5, ${L.n.toLowerCase()}`);
   });
   renderBrief(o);
   renderRoutes(o);

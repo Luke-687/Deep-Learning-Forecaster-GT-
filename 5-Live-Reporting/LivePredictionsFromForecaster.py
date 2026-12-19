@@ -23,7 +23,7 @@ from retry_requests import retry
 #===== DEFINE FILE PATHS =====
 thisDirectory = os.path.dirname(os.path.abspath(__file__))
 projectRoot = os.path.dirname(thisDirectory)
-networkRoot = os.path.join(projectRoot, "4-Define-Neural-Network", "Neural-Network-(1980|2020)") #Holds the training script and every saved checkpoint
+networkRoot = os.path.join(projectRoot, "4-Define-Neural-Network", "ERA5-Model", "Neural-Network-(1980|2020)") #Holds the training script and every saved checkpoint
 networkDefinition = os.path.join(networkRoot, "NeuralNetwork(1980|2020).py") #Single source of truth for the architecture and the column order
 rollingDirectory = os.path.join(thisDirectory, "Rolling-Predictions") #For end save
 

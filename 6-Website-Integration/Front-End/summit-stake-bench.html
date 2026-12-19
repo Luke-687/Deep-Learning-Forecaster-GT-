@@ -275,10 +275,9 @@ input[type=range]::-moz-range-thumb { width: calc(var(--p) * 3); height: calc(va
 .adt { display: flex; flex-direction: column; min-width: 0; padding: 0; cursor: pointer; background: var(--ink); color: var(--aqua-100); border: var(--p) solid var(--ink); }
 .adt .dw { padding: var(--p) 0 calc(var(--p) * 1.5); font: 400 var(--body)/1 var(--vt); text-align: center; white-space: nowrap; overflow: hidden; }
 .adt .dw i { font-style: normal; }
-.adt b { display: flex; align-items: center; justify-content: center; height: calc(var(--p) * 12); background: var(--c);
+.adt b { display: flex; align-items: center; justify-content: center; height: calc(var(--p) * 14); background: var(--c);
   box-shadow: inset calc(var(--p) * -1) calc(var(--p) * -1) 0 rgba(0,0,0,.22), inset var(--p) var(--p) 0 rgba(255,255,255,.28); }
-.adt .cau:empty { display: none; }
-.adt .cau svg { display: block; }
+.adt .lvn { font: 400 var(--j1)/1 var(--jersey); font-style: normal; color: var(--i); }
 .adt.today .dw { color: var(--mustard); }
 .adt:hover { border-color: var(--aqua-600); }
 .adt[aria-pressed="true"] { border-color: var(--mustard); }
@@ -287,7 +286,6 @@ input[type=range]::-moz-range-thumb { width: calc(var(--p) * 3); height: calc(va
 .avy-scale { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--p) * 2) calc(var(--p) * 6); margin: calc(var(--p) * 3) 0 calc(var(--p) * 5); padding: 0; list-style: none; font: 400 var(--body)/1 var(--vt); color: var(--aqua-100); }
 .avy-scale li { display: inline-flex; align-items: center; gap: calc(var(--p) * 2); }
 .avy-scale b { display: grid; place-items: center; width: calc(var(--p) * 8); height: calc(var(--p) * 8); background: var(--c); color: var(--i, var(--ink)); border: var(--p) solid var(--ink); font: 400 var(--body)/1 var(--vt); }
-.avy-scale .cau-key { color: var(--mustard); }
 .avy-brief { padding: calc(var(--p) * 5); display: flex; flex-direction: column; gap: calc(var(--p) * 4); }
 .ab-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: calc(var(--p) * 2) calc(var(--p) * 4); padding-bottom: calc(var(--p) * 3); border-bottom: var(--p) solid var(--cream-2); }
 .ab-top h2 { margin: 0; font: 400 var(--j1)/1 var(--jersey); color: var(--ink); }
@@ -383,6 +381,119 @@ input[type=range]::-moz-range-thumb { width: calc(var(--p) * 3); height: calc(va
 .toc .line em { font: 400 var(--small)/1 var(--silk); font-style: normal; color: var(--rust-dark); white-space: nowrap; }
 .toc li > span { font: 400 var(--body)/1 var(--vt); color: var(--ink-2); }
 .toc li.demo::before { color: var(--rust); }
+/* DOCS: forecast vs. what fell. One row per run that predicted the chosen day, longest lead first, then what the
+   records measured, all on one scale so a miss shows as a difference in length. */
+.drift { margin-top: calc(var(--p) * 10); padding: calc(var(--p) * 8); }
+.drift h2 { margin: 0; font: 400 var(--j1)/1 var(--jersey); color: var(--ink); }
+.drift > p { margin: calc(var(--p) * 2) 0 calc(var(--p) * 6); font: 400 var(--body)/1.4 var(--vt); color: var(--ink-2); }
+.drift-pick { display: flex; align-items: center; gap: calc(var(--p) * 3); margin-bottom: calc(var(--p) * 6); flex-wrap: wrap; }
+.drift-pick .lbl { font: 400 var(--small)/1 var(--silk); color: var(--rust-dark); }
+/* the custom dropdown: a pixel button that opens a list of every archived day, newest first. The list opens in the
+   page's flow, pushing what is below it down, because the notched panel clips anything that hangs outside it */
+.drift-pick { align-items: flex-start; }
+.drift-pick .lbl { padding-top: calc(var(--p) * 4); }
+.dd { position: relative; flex: 1 1 calc(var(--p) * 100); max-width: calc(var(--p) * 160); min-width: 0; }
+.dd-btn, .dd-list li { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; column-gap: calc(var(--p) * 3);
+  font: 400 var(--body)/1 var(--vt); color: var(--ink); text-align: left; }
+.dd-btn { width: 100%; grid-template-columns: max-content minmax(0, 1fr) max-content max-content; padding: calc(var(--p) * 2) calc(var(--p) * 3);
+  background: #fffaf0; border: var(--p) solid var(--ink); border-radius: 0; box-shadow: var(--p) var(--p) 0 var(--ink); cursor: pointer; }
+.dd-btn:hover:not(:disabled) { background: #fff; }
+.dd-btn:disabled { color: var(--ink-2); opacity: .6; cursor: default; box-shadow: none; }
+.dd-btn .caret { width: 0; height: 0; border-left: calc(var(--p) * 2) solid transparent; border-right: calc(var(--p) * 2) solid transparent; border-top: calc(var(--p) * 2) solid var(--ink); }
+.dd-btn[aria-expanded="true"] .caret { border-top: 0; border-bottom: calc(var(--p) * 2) solid var(--ink); }
+.dd-list { position: relative; margin: calc(var(--p) * 2) 0 0; padding: var(--p); list-style: none; max-height: calc(var(--p) * 100); overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch; background: #fffaf0; border: var(--p) solid var(--ink); box-shadow: calc(var(--p) * 2) calc(var(--p) * 2) 0 var(--ink);
+  scrollbar-width: auto; scrollbar-color: var(--ink) var(--cream-2); }
+/* a scrollbar that is always there, so the list reads as scrollable even where the system hides scrollbars until used */
+.dd-list::-webkit-scrollbar { width: calc(var(--p) * 4); }
+.dd-list::-webkit-scrollbar-track { background: var(--cream-2); }
+.dd-list::-webkit-scrollbar-thumb { background: var(--ink); border: var(--p) solid var(--cream-2); }
+.dd-list:focus { outline: none; }
+.dd-list li { padding: calc(var(--p) * 2) calc(var(--p) * 3); cursor: pointer; }
+.dd-list li[aria-selected="true"] { box-shadow: inset calc(var(--p) * 2) 0 0 var(--rust); }
+.dd-list li.active { background: var(--ink); color: var(--cream); }
+.dd-list li.active .o-runs { color: var(--aqua-100); }
+.o-day { white-space: nowrap; }
+.o-runs { font: 400 var(--small)/1 var(--silk); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip { font: 400 var(--small)/1 var(--silk); padding: var(--p) calc(var(--p) * 2) calc(var(--p) * 1.5); border: var(--p) solid var(--ink); white-space: nowrap; justify-self: end; }
+.st-scored .chip { background: var(--green); color: var(--cream); }
+.st-prelim .chip { background: var(--mustard); color: var(--ink); }
+.st-wait .chip { background: var(--cream-2); color: var(--ink-2); }
+.st-ahead .chip { background: var(--aqua-600); color: var(--cream); }
+/* the chosen day: one row per prediction, the day it was made over how far ahead, then the amount and the chance of snow */
+.drift-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: calc(var(--p) * 3); }
+.drift-list li { display: grid; align-items: center; column-gap: calc(var(--p) * 3);
+  grid-template-columns: calc(var(--p) * 46) minmax(calc(var(--p) * 16), 1fr) calc(var(--p) * 18) calc(var(--p) * 24) calc(var(--p) * 13); }
+.drift-list .cap { display: block; font: 400 var(--small)/1 var(--silk); color: var(--rust-dark); }
+.drift-list .head { align-items: end; padding-bottom: calc(var(--p) * 2); border-bottom: var(--p) solid var(--ink); font: 400 var(--small)/1.2 var(--silk); color: var(--ink-2); }
+.drift-list .head .h-amt { grid-column: 2 / 4; }
+.drift-list .made { display: flex; flex-direction: column; gap: var(--p); min-width: 0; }
+.drift-list .made b { font: 400 var(--body)/1 var(--vt); color: var(--ink); white-space: nowrap; }
+.drift-list .made i { font: 400 var(--small)/1 var(--silk); font-style: normal; color: var(--aqua-700); white-space: nowrap; }
+.drift-list .amt, .drift-list .pct, .drift-list .err { white-space: nowrap; text-align: right; }
+.drift-list .bar, .acc-table .bar { display: block; height: calc(var(--p) * 4); background: var(--cream-2); }
+.drift-list .bar b, .acc-table .bar b { display: block; height: 100%; min-width: var(--p); background: var(--aqua-600); }
+.drift-list .run .amt, .drift-list .meas .amt { font: 400 var(--body)/1 var(--vt); color: var(--ink); }
+.drift-list .run .pct { font: 400 var(--body)/1 var(--vt); color: var(--ink); }
+.drift-list .err { font: 400 var(--body)/1 var(--vt); }
+.drift-list .head .pct, .drift-list .head .err { font: 400 var(--small)/1.3 var(--silk); }
+.drift-list .err.high { color: var(--rust-dark); }
+.drift-list .err.low { color: var(--blue); }
+.drift-list .err.hit { color: var(--green); }
+/* the newest run for the day, the one the rest of the site is showing */
+.drift-list li.newest .bar b { background: var(--rust); }
+.drift-list li.newest .amt, .drift-list li.newest .made i { color: var(--rust-dark); }
+/* what fell: NOAA's record (scored) and the observatory's preliminary form */
+.drift-list .meas-head { display: block; margin-top: calc(var(--p) * 2); padding-top: calc(var(--p) * 4); font: 400 var(--small)/1 var(--silk); color: var(--rust-dark);
+  background: repeating-linear-gradient(90deg, var(--tan) 0 var(--p), transparent var(--p) calc(var(--p) * 3)) top / 100% var(--p) no-repeat; }
+.drift-list .meas .made i { color: var(--ink-2); }
+.drift-list .meas .short { display: none; }
+.drift-list .meas.noaa .bar b { background: var(--ink); }
+.drift-list .meas.f6 .bar b { background: var(--mustard-dark); }
+.drift-list .meas .wait { grid-column: 2 / -1; font: 400 var(--small)/1.3 var(--silk); color: var(--ink-2); }
+.drift-note { margin: calc(var(--p) * 6) 0 0; font: 400 var(--small)/1.5 var(--silk); color: var(--ink-2); }
+/* accuracy and the season total, side by side on a wide screen */
+.rec-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: calc(var(--p) * 10); margin-top: calc(var(--p) * 10); align-items: start; }
+.rec-grid .drift { margin-top: 0; }
+.acc-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(var(--p) * 3); margin-bottom: calc(var(--p) * 6); }
+.acc-stats div { min-width: 0; padding: calc(var(--p) * 3); background: var(--ink); color: var(--cream); }
+.acc-stats span, .acc-stats i { display: block; font: 400 var(--small)/1.2 var(--silk); font-style: normal; color: var(--aqua-100); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acc-stats b { display: block; margin: calc(var(--p) * 2) 0; font: 400 var(--j1)/1 var(--jersey); color: var(--mustard-lite); white-space: nowrap; }
+.acc-table { width: 100%; border-collapse: collapse; font: 400 var(--body)/1 var(--vt); color: var(--ink); }
+.acc-table th { font: 400 var(--small)/1 var(--silk); color: var(--rust-dark); text-align: left; padding: 0 calc(var(--p) * 2) calc(var(--p) * 2) 0; border-bottom: var(--p) solid var(--ink); white-space: nowrap; }
+.acc-table tbody th { color: var(--aqua-700); padding: calc(var(--p) * 2) calc(var(--p) * 2) calc(var(--p) * 2) 0; border-bottom: 0; }
+.acc-table td { padding: calc(var(--p) * 2) calc(var(--p) * 2) calc(var(--p) * 2) 0; white-space: nowrap; }
+.acc-table .mb { width: 45%; }
+.acc-table .mb .bar { display: inline-block; vertical-align: middle; width: calc(100% - var(--p) * 18); margin-right: calc(var(--p) * 2); }
+.season-total { display: flex; align-items: baseline; flex-wrap: wrap; gap: calc(var(--p) * 2) calc(var(--p) * 4); padding: calc(var(--p) * 4); background: var(--ink); color: var(--cream); }
+.season-total b { font: 400 var(--j2)/1 var(--jersey); color: var(--mustard-lite); }
+.season-total span { font: 400 var(--small)/1 var(--silk); color: var(--aqua-100); }
+.season-rows { list-style: none; margin: calc(var(--p) * 4) 0 0; padding: 0; display: flex; flex-direction: column; gap: calc(var(--p) * 4); }
+.season-rows li { display: grid; grid-template-columns: calc(var(--p) * 30) minmax(0, 1fr); column-gap: calc(var(--p) * 3); row-gap: var(--p); padding-left: calc(var(--p) * 3); border-left: calc(var(--p) * 2) solid var(--c, var(--ink)); }
+.season-rows .m { --c: var(--green); }
+.season-rows .p { --c: var(--aqua-600); }
+.season-rows b { grid-row: span 2; font: 400 var(--j1)/1 var(--jersey); color: var(--ink); white-space: nowrap; }
+.season-rows span { font: 400 var(--small)/1 var(--silk); color: var(--rust-dark); }
+.season-rows i { font: 400 var(--body)/1.1 var(--vt); font-style: normal; color: var(--ink-2); }
+@media (max-width: 1100px) { .rec-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) {
+  .acc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dd-btn { grid-template-columns: max-content minmax(0, 1fr) max-content; }
+  .dd-btn .o-runs, .dd-list .o-runs { display: none; }
+  .dd-btn, .dd-list li { grid-template-columns: minmax(0, 1fr) max-content max-content; }
+  .dd-list li { grid-template-columns: minmax(0, 1fr) max-content; }
+}
+@media (max-width: 560px) {
+  .drift { padding: calc(var(--p) * 5); }
+  .drift-list li { column-gap: calc(var(--p) * 2); grid-template-columns: calc(var(--p) * 32) minmax(calc(var(--p) * 8), 1fr) max-content calc(var(--p) * 24) calc(var(--p) * 11); }
+  .drift-list .head .h-amt { grid-column: 2 / 4; }
+  .drift-list .made .wd, .drift-list .meas .full { display: none; }
+  .drift-list .made i { white-space: normal; line-height: 1.25; }
+  .drift-list .meas .short { display: inline; }
+  .acc-table .mb { width: auto; }
+  .acc-table .mb .bar, .acc-table .o-hide { display: none; }
+  .acc-table th, .acc-table td { padding-right: calc(var(--p) * 1.5); }
+}
 
 
 /* ================================================================ TEST BENCH: the options menu */
@@ -479,7 +590,7 @@ input[type=range]::-moz-range-thumb { width: calc(var(--p) * 3); height: calc(va
 @media (max-width: 700px) {
   .avy-days { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .adt .dw i { display: none; }
-  .adt b { height: calc(var(--p) * 11); }
+  .adt b { height: calc(var(--p) * 12); }
 }
 @media (max-width: 600px) {
   /* four trails on a phone: the page you're on keeps its name, the others show just their trail sign */
@@ -538,7 +649,7 @@ input[type=range]::-moz-range-thumb { width: calc(var(--p) * 3); height: calc(va
           <div class="bar"><i id="barT"></i></div>
         </div>
       </div>
-      <div class="outlook" role="group" aria-label="14-day outlook: pick a day">
+      <div class="outlook" role="group" aria-label="7-day outlook: pick a day">
         <button class="px-btn ghost oarrow" id="oPrev" aria-label="Previous day"><span class="ico" data-icon="left" aria-hidden="true"></span></button>
         <div class="odays" id="oDays"></div>
         <button class="px-btn ghost oarrow" id="oNext" aria-label="Next day"><span class="ico" data-icon="play" aria-hidden="true"></span></button>
@@ -590,13 +701,12 @@ input[type=range]::-moz-range-thumb { width: calc(var(--p) * 3); height: calc(va
   <div class="pagewrap">
     <div class="pagehead">
       <div class="stagecard"><span class="stg"><span data-pixel="diamond" aria-hidden="true"></span>STAGE 3</span><h1>SLABS</h1></div>
-      <div class="dialog px-panel cream"><p>EXPERIMENTAL: this is not an avalanche forecast. It projects the two slab problems the weather builds in Tuckerman Ravine, wind slab and storm slab, for each of the next 14 days from the snowfall forecast and the wind. Read the Mount Washington Avalanche Center before you go.</p><span class="more blink" aria-hidden="true"><span class="ico" data-icon="down" aria-hidden="true"></span></span></div>
+      <div class="dialog px-panel cream"><p>EXPERIMENTAL: this is not an avalanche forecast. It projects the two slab problems the weather builds in Tuckerman Ravine, wind slab and storm slab, for each of the next 7 days from the snowfall forecast and the wind. Read the Mount Washington Avalanche Center before you go.</p><span class="more blink" aria-hidden="true"><span class="ico" data-icon="down" aria-hidden="true"></span></span></div>
     </div>
 
-    <div class="avy-days" id="aDays" role="group" aria-label="Projected slab risk for each of the next 14 days"></div>
+    <div class="avy-days" id="aDays" role="group" aria-label="Projected slab risk for each of the next 7 days"></div>
     <ol class="avy-scale" aria-label="North American avalanche danger scale">
       <li style="--c:#50b848"><b>1</b>LOW</li><li style="--c:#fff200"><b>2</b>MODERATE</li><li style="--c:#f7941e"><b>3</b>CONSIDERABLE</li><li style="--c:#ed1c24;--i:#fff"><b>4</b>HIGH</li><li style="--c:#8a3fbf;--i:#fff"><b>5</b>EXTREME</li>
-      <li class="cau-key"><span class="ico" aria-hidden="true"></span>HIGH RISK</li>
     </ol>
 
     <article class="avy-brief px-panel cream" aria-live="polite">
@@ -652,7 +762,7 @@ input[type=range]::-moz-range-thumb { width: calc(var(--p) * 3); height: calc(va
         <p>Chapters will appear here as they're written.</p>
         <ol>
           <li><div class="line"><b>WHAT THE MODEL PREDICTS</b><i></i><em>SOON</em></div><span>Daily new snowfall at the summit, and what a projection means.</span></li>
-          <li><div class="line"><b>THE DATA</b><i></i><em>SOON</em></div><span>ERA5 reanalysis and the summit's daily station record.</span></li>
+          <li><div class="line"><b>THE DATA</b><i></i><em>SOON</em></div><span>Archived JMA forecast fields and the summit's daily station record.</span></li>
           <li><div class="line"><b>THE NETWORK</b><i></i><em>SOON</em></div><span>The two-head hurdle design: will it snow, and how much.</span></li>
           <li><div class="line"><b>TRAINING AND TESTING</b><i></i><em>SOON</em></div><span>How the model was fit and how well it does.</span></li>
           <li><div class="line"><b>THE TUCKERMAN ADJUSTMENT</b><i></i><em>SOON</em></div><span>Carrying summit snow into the ravine with wind-transport physics.</span></li>
@@ -660,6 +770,7 @@ input[type=range]::-moz-range-thumb { width: calc(var(--p) * 3); height: calc(va
         </ol>
       </div>
     </div>
+    
   </div>
 </section>
 
@@ -671,7 +782,7 @@ input[type=range]::-moz-range-thumb { width: calc(var(--p) * 3); height: calc(va
   <div class="bench-head px-panel">
     <h2>TEST BENCH</h2>
     <button class="px-btn ghost bench-close" id="benchClose" aria-label="Close the test bench"><span class="ico" data-icon="close" aria-hidden="true"></span></button>
-    <p id="bIntro">Type in 14 days of snow by hand. Pick a day to edit it. Every page shows the day you pick: both stakes and the 3D mountain.</p>
+    <p id="bIntro">Type in 7 days of snow by hand. Pick a day to edit it. Every page shows the day you pick: both stakes and the 3D mountain.</p>
     <span class="test" id="bLink">NO MODEL LINKED</span>
   </div>
 
@@ -770,7 +881,8 @@ function tuckermanAdjust(windMph, windFromDeg) {
 }
 
 // ---------------------------------------------------------------------
-// Day state. The model gives a daily total for each of the next 14 days (Open-Meteo forecasts reach 16).
+// Day state. The model gives a daily total for each of the next 7 days (the JMA model it reads carries the pressure
+// levels it needs about 11 days out, so a week leaves headroom at the far end).
 // One day is in view at a time; its snow piles onto the stakes at a fixed 10 inches per minute until it
 // reaches that day's total. `level` (summit inches on the stake right now) drives every page; Tuckerman is
 // always level × the wind-loading factor of the day in view.
@@ -782,16 +894,15 @@ function tuckermanAdjust(windMph, windFromDeg) {
 // carried forward with the network's own predicted days (observedSeasonSnowfallIn in Integration/LiveForecastPipeline.py).
 const START_SNOWPACK_IN = 28.2;                       // snow on the ground before the first day of the outlook, inches
 const RATE_IN_PER_MIN = 10;
-const OUTLOOK_DAYS = 14;
+const OUTLOOK_DAYS = 7;
 const isoOf = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 const todayISO = () => isoOf(new Date());
 const addDays = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return isoOf(new Date(y, m - 1, d + n)); };
-// bench demo until the model is linked: two weeks of storms, a thaw and dry spells
+// bench demo until the model is linked: a week of storms, a thaw and dry spells
 // [inches, chance %, wind mph, wind from °, high °F, low °F, rain inches]
 // The temperatures and rain are forecast weather for the avalanche page only (Open-Meteo has them); the snow model never sees them.
 const DEMO = [[6.5, 80, 45, 270, 21, 12, 0], [2.0, 60, 35, 315, 14, 3, 0], [0, 10, 20, 270, 17, 5, 0], [0, 5, 15, 180, 27, 14, 0], [1.2, 40, 25, 225, 30, 21, 0],
-  [9.8, 95, 55, 270, 24, 11, 0], [4.1, 85, 70, 315, 10, -3, 0], [0.5, 30, 40, 315, 6, -7, 0], [0, 10, 25, 0, 8, -6, 0], [0, 5, 10, 180, 39, 31, 0.35],
-  [3.0, 65, 30, 225, 33, 22, 0.1], [12.4, 95, 50, 270, 22, 9, 0], [5.0, 85, 65, 315, 9, -4, 0], [0.8, 40, 45, 0, 4, -10, 0]];
+  [9.8, 95, 55, 270, 24, 11, 0], [4.1, 85, 70, 315, 10, -3, 0]];
 const FIELDS = ['total', 'chance', 'windMph', 'windDir', 'hiF', 'loF', 'rainIn'];
 const STORE = 'summitStake.bench.v3';                 // { "YYYY-MM-DD": { total, chance, windMph, windDir, hiF, loF, rainIn } }, so saved days keep their dates
 function clean(f) {
@@ -989,7 +1100,7 @@ $('bClearAll').onclick = () => SS.setOutlook(SS.days.map(() => ({ total: 0 })));
 $('replay').onclick = () => SS.replay();
 
 // ---------------------------------------------------------------------
-// The 14-day outlook. Three ways to change the day in view: the strip on Home, the DAY stepper on the
+// The 7-day outlook. Three ways to change the day in view: the strip on Home, the DAY stepper on the
 // Mountain, and the calendar in the bench. All of them call SS.selectDay.
 // ---------------------------------------------------------------------
 const WD = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -1007,7 +1118,7 @@ function dayCells(host, cls, html, cols) {
 }
 const homeCells = dayCells($('oDays'), 'od', d => `<s><i></i></s><b>${WD[weekday(d.date)]}</b>`, 0);
 
-SS.days.slice(0, 7).forEach(d => $('bDays').append(mk('span', 'wh', WD[weekday(d.date)])));
+SS.days.forEach(d => $('bDays').append(mk('span', 'wh', WD[weekday(d.date)])));
 const benchCells = dayCells($('bDays'), 'bd', d => `<b>${+d.date.slice(8)}</b><span></span>`, 7);
 
 const step = d => () => SS.selectDay(SS.dayIndex + d);
@@ -1759,9 +1870,6 @@ function rateSlope(o, windSlab, slope) {
 Object.assign(ICON_COL, { i: '#d2ebf4', s: '#86bcd9', l: '#7fb6d6' });
 Object.assign(ICONS, {
   warn: ['....k....', '...kyk...', '...kyk...', '..kykyk..', '..kykyk..', '.kyykyyk.', '.kyyyyyk.', 'kyyykyyyk', 'kkkkkkkkk'],   // the warning panel's sign
-  // the caution sign for high-risk days: a finer 13 × 11 drawing
-  caution: ['......k......', '.....kyk.....', '.....kyk.....', '....kykyk....', '....kykyk....', '...kyykyyk...', '...kyykyyk...',
-    '..kyyyyyyyk..', '..kyyykyyyk..', '.kyyyyyyyyyk.', 'kkkkkkkkkkkkk'],
   // the two problems, drawn for an ink tile: snow falling onto a slab; wind streaming over a ridge into a lee pillow
   pStorm: ['...wwww......', '..wiiiiwww...', '.wiiiiiiiiw..', 'wiiiiiiiiiiw.', '.wwwwwwwwww..', '.............', '..w...w...w..',
     '....w...w...w', '..w...w...w..', 'wwwwwwwwwwwww', 'mmmmmmmmmmmmm'],
@@ -1861,21 +1969,20 @@ function pixCanvas(cv) {
 }
 const pixScale = () => innerWidth < 700 ? Math.max(2, K - 1) : K;
 
-// ---------- the 14 tiles: colour alone, and the caution sign on high-risk days ----------
-const avTiles = dayCells($('aDays'), 'adt', () => '<span class="dw"></span><b><span class="cau" aria-hidden="true"></span></b>', 7);
+// ---------- the 14 tiles: the level's colour and its number ----------
+const avTiles = dayCells($('aDays'), 'adt', () => '<span class="dw"></span><b><em class="lvn" aria-hidden="true"></em></b>', 7);
 
 function syncAvy() {
   AV = assess();
-  const i0 = SS.dayIndex, o = AV[i0], cau = pixelSVG(ICONS.caution, Math.max(2, K - 1));    // about two thirds of the tile's colour block
-  document.querySelector('.cau-key .ico').innerHTML = cau;
+  const i0 = SS.dayIndex, o = AV[i0];
   AV.forEach((a, i) => {
-    const t = avTiles[i], L = DANGER[a.level], hot = a.level >= 4;
-    t.style.setProperty('--c', L.c);
-    t.setAttribute('aria-pressed', String(i === i0)); t.classList.toggle('today', i === 0); t.classList.toggle('hot', hot);
+    const t = avTiles[i], L = DANGER[a.level];
+    t.style.setProperty('--c', L.c); t.style.setProperty('--i', L.ink);
+    t.querySelector('.lvn').textContent = a.level;                                  // the risk level, 1-5, on its colour
+    t.setAttribute('aria-pressed', String(i === i0)); t.classList.toggle('today', i === 0);
     t.querySelector('.dw').innerHTML = `<i>${shortDate(a.d.date).split(' ')[0]} </i>${+a.d.date.slice(8)}`;
-    t.querySelector('.cau').innerHTML = hot ? cau : '';
     t.title = `${shortDate(a.d.date)}: slab index ${a.index}, ${L.n.toLowerCase()}`;
-    t.setAttribute('aria-label', `${shortDate(a.d.date)}: slab index ${a.index} of 100, level ${a.level} of 5, ${L.n.toLowerCase()}${hot ? ', high risk' : ''}`);
+    t.setAttribute('aria-label', `${shortDate(a.d.date)}: slab index ${a.index} of 100, level ${a.level} of 5, ${L.n.toLowerCase()}`);
   });
   renderBrief(o);
   renderRoutes(o);
@@ -2084,6 +2191,8 @@ SS.on(kind => { if (kind === 'forecast') { syncBench(); syncOutlook(); syncAvy()
 
 setPixelScale();
 SS.setForecast({}, { persist: false });
+
+
 if (REDUCED) SS.showFull(); else SS.replay();          // the snow starts falling as the page opens
 setBench(wide());
 route();

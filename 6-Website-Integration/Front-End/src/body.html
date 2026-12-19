@@ -42,7 +42,7 @@
           <div class="bar"><i id="barT"></i></div>
         </div>
       </div>
-      <div class="outlook" role="group" aria-label="14-day outlook: pick a day">
+      <div class="outlook" role="group" aria-label="7-day outlook: pick a day">
         <button class="px-btn ghost oarrow" id="oPrev" aria-label="Previous day"><span class="ico" data-icon="left" aria-hidden="true"></span></button>
         <div class="odays" id="oDays"></div>
         <button class="px-btn ghost oarrow" id="oNext" aria-label="Next day"><span class="ico" data-icon="play" aria-hidden="true"></span></button>
@@ -94,13 +94,12 @@
   <div class="pagewrap">
     <div class="pagehead">
       <div class="stagecard"><span class="stg"><span data-pixel="diamond" aria-hidden="true"></span>STAGE 3</span><h1>SLABS</h1></div>
-      <div class="dialog px-panel cream"><p>EXPERIMENTAL: this is not an avalanche forecast. It projects the two slab problems the weather builds in Tuckerman Ravine, wind slab and storm slab, for each of the next 14 days from the snowfall forecast and the wind. Read the Mount Washington Avalanche Center before you go.</p><span class="more blink" aria-hidden="true"><span class="ico" data-icon="down" aria-hidden="true"></span></span></div>
+      <div class="dialog px-panel cream"><p>EXPERIMENTAL: this is not an avalanche forecast. It projects the two slab problems the weather builds in Tuckerman Ravine, wind slab and storm slab, for each of the next 7 days from the snowfall forecast and the wind. Read the Mount Washington Avalanche Center before you go.</p><span class="more blink" aria-hidden="true"><span class="ico" data-icon="down" aria-hidden="true"></span></span></div>
     </div>
 
-    <div class="avy-days" id="aDays" role="group" aria-label="Projected slab risk for each of the next 14 days"></div>
+    <div class="avy-days" id="aDays" role="group" aria-label="Projected slab risk for each of the next 7 days"></div>
     <ol class="avy-scale" aria-label="North American avalanche danger scale">
       <li style="--c:#50b848"><b>1</b>LOW</li><li style="--c:#fff200"><b>2</b>MODERATE</li><li style="--c:#f7941e"><b>3</b>CONSIDERABLE</li><li style="--c:#ed1c24;--i:#fff"><b>4</b>HIGH</li><li style="--c:#8a3fbf;--i:#fff"><b>5</b>EXTREME</li>
-      <li class="cau-key"><span class="ico" aria-hidden="true"></span>HIGH RISK</li>
     </ol>
 
     <article class="avy-brief px-panel cream" aria-live="polite">
@@ -156,7 +155,7 @@
         <p>Chapters will appear here as they're written.</p>
         <ol>
           <li><div class="line"><b>WHAT THE MODEL PREDICTS</b><i></i><em>SOON</em></div><span>Daily new snowfall at the summit, and what a projection means.</span></li>
-          <li><div class="line"><b>THE DATA</b><i></i><em>SOON</em></div><span>ERA5 reanalysis and the summit's daily station record.</span></li>
+          <li><div class="line"><b>THE DATA</b><i></i><em>SOON</em></div><span>Archived JMA forecast fields and the summit's daily station record.</span></li>
           <li><div class="line"><b>THE NETWORK</b><i></i><em>SOON</em></div><span>The two-head hurdle design: will it snow, and how much.</span></li>
           <li><div class="line"><b>TRAINING AND TESTING</b><i></i><em>SOON</em></div><span>How the model was fit and how well it does.</span></li>
           <li><div class="line"><b>THE TUCKERMAN ADJUSTMENT</b><i></i><em>SOON</em></div><span>Carrying summit snow into the ravine with wind-transport physics.</span></li>
@@ -164,6 +163,38 @@
         </ol>
       </div>
     </div>
+    <!--<LINKED>-->
+    <div class="drift px-panel cream">
+      <h2>FORECAST VS. WHAT FELL</h2>
+      <p>Every daily run keeps its own copy of each day it predicts. Pick a day to read back every forecast the model made for it, from a week out down to the day itself, and once the day is over, the snow that actually fell. Lead time is how many days ahead of the day the run was made.</p>
+      <div class="drift-pick">
+        <span class="lbl" id="recLbl">FORECAST DAY</span>
+        <div class="dd" id="recDD">
+          <button type="button" class="dd-btn" id="recBtn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="recLbl recBtn"></button>
+          <ul class="dd-list" id="recList" role="listbox" tabindex="-1" aria-labelledby="recLbl" hidden></ul>
+        </div>
+      </div>
+      <ol class="drift-list" id="driftList"></ol>
+      <p class="drift-note" id="driftNote"></p>
+    </div>
+    <div class="rec-grid">
+      <div class="drift px-panel cream">
+        <h2>HOW ACCURATE IT HAS BEEN</h2>
+        <p>Every forecast whose day has been measured, scored the way the network was tested: how far off the amount was, and whether it called snow or no snow right.</p>
+        <div class="acc-stats" id="accStats"></div>
+        <table class="acc-table" id="accTable" hidden>
+          <thead><tr><th scope="col">LEAD</th><th scope="col" class="o-hide">SCORED</th><th scope="col">MISS (IN)</th><th scope="col">BIAS</th><th scope="col">RIGHT</th></tr></thead>
+          <tbody id="accRows"></tbody>
+        </table>
+        <p class="drift-note" id="accNote"></p>
+      </div>
+      <div class="drift px-panel cream">
+        <h2>SEASON SNOWFALL</h2>
+        <p>The summit's snow since July 1, the number the mountain map starts from. Measured days count as measured; the model's forecast stands in only for days nothing has measured yet.</p>
+        <div id="seasonBox"></div>
+      </div>
+    </div>
+    <!--</LINKED>-->
   </div>
 </section>
 
@@ -175,7 +206,7 @@
   <div class="bench-head px-panel">
     <h2>TEST BENCH</h2>
     <button class="px-btn ghost bench-close" id="benchClose" aria-label="Close the test bench"><span class="ico" data-icon="close" aria-hidden="true"></span></button>
-    <p id="bIntro">Type in 14 days of snow by hand. Pick a day to edit it. Every page shows the day you pick: both stakes and the 3D mountain.</p>
+    <p id="bIntro">Type in 7 days of snow by hand. Pick a day to edit it. Every page shows the day you pick: both stakes and the 3D mountain.</p>
     <span class="test" id="bLink">NO MODEL LINKED</span>
   </div>
 

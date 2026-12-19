@@ -44,7 +44,8 @@ function tuckermanAdjust(windMph, windFromDeg) {
 }
 
 // ---------------------------------------------------------------------
-// Day state. The model gives a daily total for each of the next 14 days (Open-Meteo forecasts reach 16).
+// Day state. The model gives a daily total for each of the next 7 days (the JMA model it reads carries the pressure
+// levels it needs about 11 days out, so a week leaves headroom at the far end).
 // One day is in view at a time; its snow piles onto the stakes at a fixed 10 inches per minute until it
 // reaches that day's total. `level` (summit inches on the stake right now) drives every page; Tuckerman is
 // always level × the wind-loading factor of the day in view.
@@ -56,16 +57,15 @@ function tuckermanAdjust(windMph, windFromDeg) {
 // carried forward with the network's own predicted days (observedSeasonSnowfallIn in Integration/LiveForecastPipeline.py).
 const START_SNOWPACK_IN = 28.2;                       // snow on the ground before the first day of the outlook, inches
 const RATE_IN_PER_MIN = 10;
-const OUTLOOK_DAYS = 14;
+const OUTLOOK_DAYS = 7;
 const isoOf = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 const todayISO = () => isoOf(new Date());
 const addDays = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return isoOf(new Date(y, m - 1, d + n)); };
-// bench demo until the model is linked: two weeks of storms, a thaw and dry spells
+// bench demo until the model is linked: a week of storms, a thaw and dry spells
 // [inches, chance %, wind mph, wind from °, high °F, low °F, rain inches]
 // The temperatures and rain are forecast weather for the avalanche page only (Open-Meteo has them); the snow model never sees them.
 const DEMO = [[6.5, 80, 45, 270, 21, 12, 0], [2.0, 60, 35, 315, 14, 3, 0], [0, 10, 20, 270, 17, 5, 0], [0, 5, 15, 180, 27, 14, 0], [1.2, 40, 25, 225, 30, 21, 0],
-  [9.8, 95, 55, 270, 24, 11, 0], [4.1, 85, 70, 315, 10, -3, 0], [0.5, 30, 40, 315, 6, -7, 0], [0, 10, 25, 0, 8, -6, 0], [0, 5, 10, 180, 39, 31, 0.35],
-  [3.0, 65, 30, 225, 33, 22, 0.1], [12.4, 95, 50, 270, 22, 9, 0], [5.0, 85, 65, 315, 9, -4, 0], [0.8, 40, 45, 0, 4, -10, 0]];
+  [9.8, 95, 55, 270, 24, 11, 0], [4.1, 85, 70, 315, 10, -3, 0]];
 const FIELDS = ['total', 'chance', 'windMph', 'windDir', 'hiF', 'loF', 'rainIn'];
 /*<BENCH>*/const STORE = 'summitStake.bench.v3';                 // { "YYYY-MM-DD": { total, chance, windMph, windDir, hiF, loF, rainIn } }, so saved days keep their dates/*</BENCH>*/
 function clean(f) {
@@ -157,9 +157,9 @@ const SS = {
     const { days, ...info } = outlook, byDate = new Map(days.map(d => [d.date, d]));
     this.model = info;
     // snow already on the ground: the season total the server sends, plus the outlook's own days between that total and today
-    const sp = info.snowpack;
-    if (sp && Number.isFinite(+sp.inches)) this.startSnowpack = clamp(+sp.inches + days.filter(d => d.date > sp.through && d.date < this.days[0].date)
-      .reduce((a, d) => a + (+d.total || 0), 0), 0, 600);
+    const sp = info.snowpack, added = sp ? days.filter(d => d.date > sp.through && d.date < this.days[0].date) : [];
+    info.seasonAdded = { dates: added.map(d => d.date), inches: added.reduce((a, d) => a + (+d.total || 0), 0) };   // read back by the docs' season panel
+    if (sp && Number.isFinite(+sp.inches)) this.startSnowpack = clamp(+sp.inches + info.seasonAdded.inches, 0, 600);
     this.days.forEach(d => { d.noModel = !byDate.has(d.date); });
     this.setOutlook(this.days.map(d => byDate.get(d.date) || { date: d.date, total: 0, chance: 0, rainIn: 0 }), { persist: false });
     emit('model');
@@ -296,7 +296,7 @@ $('bClearAll').onclick = () => SS.setOutlook(SS.days.map(() => ({ total: 0 })));
 $('replay').onclick = () => SS.replay();
 
 // ---------------------------------------------------------------------
-// The 14-day outlook. Three ways to change the day in view: the strip on Home, the DAY stepper on the
+// The 7-day outlook. Three ways to change the day in view: the strip on Home, the DAY stepper on the
 // Mountain, and the calendar in the bench. All of them call SS.selectDay.
 // ---------------------------------------------------------------------
 const WD = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -314,7 +314,7 @@ function dayCells(host, cls, html, cols) {
 }
 const homeCells = dayCells($('oDays'), 'od', d => `<s><i></i></s><b>${WD[weekday(d.date)]}</b>`, 0);
 /*<BENCH>*/
-SS.days.slice(0, 7).forEach(d => $('bDays').append(mk('span', 'wh', WD[weekday(d.date)])));
+SS.days.forEach(d => $('bDays').append(mk('span', 'wh', WD[weekday(d.date)])));
 const benchCells = dayCells($('bDays'), 'bd', d => `<b>${+d.date.slice(8)}</b><span></span>`, 7);
 /*</BENCH>*/
 const step = d => () => SS.selectDay(SS.dayIndex + d);
@@ -966,6 +966,185 @@ SS.on(kind => { if (kind === 'forecast') { /*<BENCH>*/syncBench(); /*</BENCH>*/s
 /*<LINKED>*/syncModelLink();/*</LINKED>*/
 setPixelScale();
 SS.setForecast({}, { persist: false });
+/*<LINKED>*/
+// ---------------------------------------------------------------------
+// DOCS: forecast vs. what fell. The server keeps every run's forecast of every day (the archive), what each day
+// measured once a record has it, the scores, and the season total. Two records: NOAA's daily record for the summit
+// station is the label the network trained on, so it is the only one a forecast is scored against; the observatory's
+// preliminary F6 form posts sooner and is what the season total is summed from.
+// ---------------------------------------------------------------------
+//The daily run fires at 00 UTC, which is the evening before in New Hampshire, so the window's first day
+//can already be over in UTC terms and carry a negative lead. Those are labelled rather than shown as +-1
+const leadLabel = n => n < 0 ? 'AFTER THE DAY' : n === 0 ? 'ON THE DAY' : `+${n} DAY${n > 1 ? 'S' : ''}`;
+const dayName = iso => fmtDate(iso, { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase();
+const monDay = iso => fmtDate(iso, { month: 'short', day: 'numeric' }).toUpperCase();
+const inch = v => `${(+v).toFixed(1)} IN`;
+const signed = (v, dp = 1) => (v > 0.5 / 10 ** dp ? '+' : v < -0.5 / 10 ** dp ? '-' : '') + Math.abs(v).toFixed(dp);
+const plus = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+const span = list => list.length ? (list.length === 1 ? monDay(list[0]) : `${monDay(list[0])} - ${monDay(list[list.length - 1])}`) : '';
+const localToday = () => SS.days[0].date;
+function dayStatus(day) {
+  if (day.noaaIn != null) return { k: 'scored', chip: `NOAA ${day.noaaIn.toFixed(1)} IN` };
+  if (day.f6In != null) return { k: 'prelim', chip: `F6 ${day.f6In.toFixed(1)} IN` };
+  if (day.date < localToday()) return { k: 'wait', chip: 'WAITING' };
+  return { k: 'ahead', chip: day.date === localToday() ? 'TODAY' : 'AHEAD' };
+}
+let recDays = [], recChosen = null;
+const dd = { open: false, active: 0 };
+
+function renderRecord() {
+  const btn = $('recBtn'), list = $('recList'), rows = $('driftList'), note = $('driftNote');
+  if (!btn) return;
+  recDays = ((SS.model && SS.model.archive) || []).filter(day => day.history && day.history.length).sort((a, b) => b.date.localeCompare(a.date));
+  renderAccuracy(); renderSeason();
+  if (!recDays.length) {                                  // a brand new server
+    btn.disabled = true; btn.innerHTML = '<span class="o-day">NOTHING ARCHIVED YET</span>'; list.innerHTML = ''; rows.innerHTML = '';
+    note.textContent = 'The archive fills as the model runs: every day picks up one more forecast each evening, and a day predicted all week ends up with seven.';
+    return;
+  }
+  btn.disabled = false;
+  // keep the chosen day across a refresh, otherwise open on the newest day something has measured
+  if (!recDays.some(day => day.date === recChosen)) recChosen = (recDays.find(day => day.noaaIn != null) || recDays.find(day => day.f6In != null)
+    || recDays.find(day => day.date < localToday()) || recDays[recDays.length - 1]).date;
+  const runs = n => `${n} FORECAST${n > 1 ? 'S' : ''}`;
+  list.innerHTML = recDays.map((day, i) => { const st = dayStatus(day);
+    return `<li role="option" id="recOpt${i}" data-i="${i}" class="st-${st.k}" aria-selected="${day.date === recChosen}">`
+      + `<span class="o-day">${dayName(day.date)}</span><span class="o-runs">${runs(day.history.length)}</span><span class="chip">${st.chip}</span></li>`; }).join('');
+  const day = recDays.find(entry => entry.date === recChosen), st = dayStatus(day);
+  btn.className = `dd-btn st-${st.k}`;
+  btn.innerHTML = `<span class="o-day">${dayName(day.date)}</span><span class="o-runs">${runs(day.history.length)}</span><span class="chip">${st.chip}</span><span class="caret" aria-hidden="true"></span>`;
+
+  // every forecast of the day, longest lead first, then what fell; one scale for all of it so a miss is visible as a length
+  const truth = day.noaaMm != null ? day.noaaMm : null, over = day.date < localToday();
+  const widest = Math.max(0.1, ...day.history.map(run => run.total), day.noaaIn || 0, day.f6In || 0);
+  const bar = v => `<i class="bar"><b style="width:${Math.round(v / widest * 100)}%"></b></i>`;
+  const miss = run => truth == null ? '' : (run.expectedMm - truth) / 25.4;
+  // one row per prediction of the chosen day: the day it was made (and how far ahead), the amount, and the chance of any snow
+  const made = iso => { const [wd, md] = dayName(iso).split(', '); return `<span class="wd">${wd}, </span>${md}`; };
+  let html = `<li class="cap">EVERY FORECAST FOR ${dayName(day.date)}</li>`
+    + `<li class="head" aria-hidden="true"><span>PREDICTED ON</span><span class="h-amt">AMOUNT</span><span class="pct" title="the network's confidence that any snow falls">SNOW<br>CHANCE</span><span class="err">${truth == null ? '' : 'MISS'}</span></li>`;
+  html += day.history.map((run, i) => { const m = miss(run);
+    return `<li class="run${i === day.history.length - 1 ? ' newest' : ''}" aria-label="Predicted on ${dayName(run.issued)}, ${leadLabel(run.leadDays).toLowerCase()}: `
+      + `${run.total.toFixed(1)} inches, ${run.chance} percent chance of snow${m === '' ? '' : `, off by ${signed(m)} inches`}">`
+      + `<span class="made"><b>${made(run.issued)}</b><i>${leadLabel(run.leadDays)}</i></span>${bar(run.total)}<span class="amt">${inch(run.total)}</span>`
+      + `<span class="pct">${run.chance}%</span><span class="err${m === '' ? '' : m > 0.05 ? ' high' : m < -0.05 ? ' low' : ' hit'}">${m === '' ? '' : signed(m)}</span></li>`; }).join('');
+  if (over || truth != null || day.f6In != null) {
+    const measuredRow = (name, tag, cls, value, wait) => value != null
+      ? `<li class="meas ${cls}"><span class="made"><b>${name}</b><i>${tag}</i></span>${bar(value)}<span class="amt">${inch(value)}</span><span class="pct"></span><span class="err"></span></li>`
+      : `<li class="meas none"><span class="made"><b>${name}</b><i>PENDING</i></span><span class="wait">${wait}</span></li>`;
+    html += '<li class="meas-head">WHAT FELL</li>'
+      + measuredRow('NOAA<span class="full"> RECORD</span>', 'SCORED', 'noaa', day.noaaIn, `POSTS ABOUT A WEEK LATE, NEAR ${monDay(plus(day.date, 7))}`)
+      + measuredRow('<span class="full">OBSERVATORY</span><span class="short">F6 FORM</span>', 'PRELIM', 'f6', day.f6In, 'F6 FORM POSTS WITHIN A FEW DAYS');
+  }
+  rows.innerHTML = html;
+
+  const first = day.history[0], latest = day.history[day.history.length - 1], moved = latest.total - first.total;
+  const drift = day.history.length < 2 ? `It was forecast once, ${leadLabel(first.leadDays).toLowerCase()}.`
+    : `From ${leadLabel(first.leadDays).toLowerCase()} to ${leadLabel(latest.leadDays).toLowerCase()} the forecast moved ${Math.abs(moved).toFixed(1)} in ${moved >= 0 ? 'up' : 'down'}, `
+      + `from ${first.total.toFixed(1)} to ${latest.total.toFixed(1)}, and its chance went ${first.chance}% to ${latest.chance}%.`;
+  if (truth != null) {
+    // only runs made before the day began are forecasts; a run after it is listed but not counted, as in the scores
+    const forecasts = day.history.filter(run => run.leadDays >= 0);
+    if (!forecasts.length) note.textContent = `NOAA measured ${day.noaaIn.toFixed(1)} in. Every run of this day was made after it began, so none of them is scored.`;
+    else {
+      const last = forecasts[forecasts.length - 1], right = forecasts.filter(run => (run.chance >= 50) === (truth > 0)).length, m = miss(last);
+      note.textContent = `NOAA measured ${day.noaaIn.toFixed(1)} in. The last forecast, ${leadLabel(last.leadDays).toLowerCase()}, said ${last.total.toFixed(1)} in, `
+        + (Math.abs(m) <= 0.05 ? 'right on it. ' : `${Math.abs(m).toFixed(1)} in too ${m > 0 ? 'high' : 'low'}. `)
+        + `Snow or no snow was called right by ${right} of ${forecasts.length} forecast${forecasts.length > 1 ? 's' : ''}.`;
+    }
+  } else if (day.f6In != null) {
+    note.textContent = `The observatory's preliminary form shows ${day.f6In.toFixed(1)} in. The day is scored once NOAA's record reaches it, usually about a week after the day. ${drift}`;
+  } else if (over) {
+    note.textContent = `This day is over. The observatory posts what fell within a few days and NOAA within about a week; it is scored against NOAA's record, the one the network learned from. ${drift}`;
+  } else note.textContent = `${drift} The day hasn't happened yet, so there is nothing to measure it against.`;
+}
+
+// the custom dropdown: a button and a listbox, driven by mouse, touch or keys (arrows, Home, End, Enter, Escape)
+function ddOpen(open, refocus) {
+  const btn = $('recBtn'), list = $('recList');
+  if (open && (btn.disabled || !recDays.length)) return;
+  dd.open = open; list.hidden = !open; btn.setAttribute('aria-expanded', String(open));
+  if (open) { ddActive(Math.max(0, recDays.findIndex(day => day.date === recChosen)), true); list.focus({ preventScroll: true }); }
+  else if (refocus) btn.focus({ preventScroll: true });
+}
+function ddActive(i, scroll) {
+  const list = $('recList'), opts = list.children;
+  if (!opts.length) return;
+  dd.active = clamp(i, 0, opts.length - 1);
+  [...opts].forEach((o, k) => o.classList.toggle('active', k === dd.active));
+  list.setAttribute('aria-activedescendant', opts[dd.active].id);
+  if (scroll) opts[dd.active].scrollIntoView({ block: 'nearest' });
+}
+function ddPick(i) { recChosen = recDays[i].date; ddOpen(false, true); renderRecord(); }
+$('recBtn').onclick = () => ddOpen(!dd.open, true);
+$('recBtn').onkeydown = e => { if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); ddOpen(true); } };
+$('recList').onkeydown = e => {
+  const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 6, PageUp: -6, Home: -1e9, End: 1e9 }[e.key];
+  if (step) ddActive(dd.active + step, true);
+  else if (e.key === 'Enter' || e.key === ' ') ddPick(dd.active);
+  else if (e.key === 'Escape') ddOpen(false, true);
+  else { if (e.key === 'Tab') ddOpen(false); return; }
+  e.preventDefault();
+};
+$('recList').onclick = e => { const o = e.target.closest('[role="option"]'); if (o) ddPick(+o.dataset.i); };
+$('recList').onpointermove = e => { const o = e.target.closest('[role="option"]'); if (o && +o.dataset.i !== dd.active) ddActive(+o.dataset.i, false); };
+document.addEventListener('pointerdown', e => { if (dd.open && !$('recDD').contains(e.target)) ddOpen(false); });
+
+// how accurate it has been: every scored forecast, then the same numbers by lead time so the drop-off shows
+function renderAccuracy() {
+  const sc = SS.model && SS.model.scores, info = SS.model && SS.model.model, seen = SS.model && SS.model.observed;
+  const stats = $('accStats'), body = $('accRows'), note = $('accNote');
+  const test = info && info.testMaeMm != null
+    ? `In testing on ${info.testYears.join('-')}, the network missed by ${(info.testMaeMm / 25.4).toFixed(2)} in a day and called snow or no snow right ${Math.round(info.accuracy * 100)}% of the time.` : '';
+  const tile = (k, v, d) => `<div><span>${k}</span><b>${v}</b><i>${d}</i></div>`;
+  if (!sc || !sc.overall) {
+    stats.innerHTML = tile('SCORED', '0', 'FORECASTS') + tile('MEAN MISS', '--', 'IN A DAY') + tile('BIAS', '--', 'IN A DAY') + tile('SNOW OR NOT', '--', 'CALLED RIGHT');
+    body.innerHTML = ''; $('accTable').hidden = true;
+    const firstDay = recDays.length ? recDays[recDays.length - 1].date : null;
+    note.textContent = 'Nothing is scored yet. A forecast is scored once NOAA\'s daily record reaches its day, which runs about a week behind'
+      + (seen && seen.noaaThrough ? `: NOAA is through ${monDay(seen.noaaThrough)}` : '')
+      + (firstDay ? `, and the first archived day is ${monDay(firstDay)}.` : '.') + (test ? ' ' + test : '');
+    return;
+  }
+  const o = sc.overall;
+  stats.innerHTML = tile('SCORED', o.n, `${o.days} DAY${o.days > 1 ? 'S' : ''}`) + tile('MEAN MISS', `${o.maeIn.toFixed(2)} IN`, `NO SNOW ${o.zeroMaeIn.toFixed(2)}`)
+    + tile('BIAS', `${signed(o.biasIn, 2)} IN`, Math.abs(o.biasIn) < 0.005 ? 'EVEN' : o.biasIn > 0 ? 'TOO HIGH' : 'TOO LOW') + tile('SNOW OR NOT', `${Math.round(o.accuracy * 100)}%`, 'CALLED RIGHT');
+  const worst = Math.max(0.01, ...sc.byLead.map(row => row.maeIn));
+  $('accTable').hidden = false;
+  body.innerHTML = sc.byLead.map(row => `<tr><th scope="row">${leadLabel(row.leadDays)}</th><td class="o-hide">${row.n}</td>`
+    + `<td class="mb"><i class="bar"><b style="width:${Math.round(row.maeIn / worst * 100)}%"></b></i><span>${row.maeIn.toFixed(2)}</span></td>`
+    + `<td>${signed(row.biasIn, 2)}</td><td>${Math.round(row.accuracy * 100)}%</td></tr>`).join('');
+  note.textContent = `Scored against NOAA's daily record for the summit station ${seen ? seen.station : ''}, the record the network learned from. `
+    + `NO SNOW is what forecasting no snow every day would have missed by. Runs made after their day began are not scored. ${test}`;
+}
+
+// the season so far: measured days as measured, the forecast only where nothing has measured a day yet (the same sum the map starts from)
+function renderSeason() {
+  const box = $('seasonBox'), sp = SS.model && SS.model.snowpack, seen = SS.model && SS.model.observed;
+  if (!box) return;
+  if (!sp) { box.innerHTML = ''; return; }
+  const added = SS.model.seasonAdded || { dates: [], inches: 0 };
+  // an outlook saved before the measured record existed carries the older fields (observedIn, predictedSinceIn), read those instead
+  const measuredIn = sp.measuredIn != null ? sp.measuredIn : (+sp.observedIn || 0), measuredThrough = sp.measuredThrough || sp.observedThrough;
+  const seasonStart = sp.seasonStart || (() => { const [y, m] = sp.through.split('-').map(Number); return `${m >= 7 ? y : y - 1}-07-01`; })();
+  const predictedDays = [...(sp.predictedDays || []), ...added.dates].sort();
+  const predictedIn = (sp.predictedIn != null ? +sp.predictedIn : (+sp.predictedSinceIn || 0)) + added.inches;
+  const days = sp.measuredDays, source = !days ? 'the observatory\'s published total'
+    : [days.f6 ? `${days.f6} days from the observatory's F6 form` : '', days.noaa ? `${days.noaa} from NOAA's record` : ''].filter(Boolean).join(', ');
+  box.innerHTML = `<div class="season-total"><b>${SS.startSnowpack.toFixed(1)} IN</b><span>${monDay(seasonStart)} - ${monDay(plus(localToday(), -1))}</span></div>`
+    + `<ul class="season-rows">`
+    + `<li class="m"><b>${inch(measuredIn)}</b><span>MEASURED${measuredThrough ? ` TO ${monDay(measuredThrough)}` : ''}</span><i>${source}</i></li>`
+    + `<li class="p"><b>${inch(predictedIn)}</b><span>FORECAST${predictedDays.length ? ` ${span(predictedDays)}` : ''}</span><i>${predictedDays.length
+        ? `${predictedDays.length} day${predictedDays.length > 1 ? 's' : ''} nothing has measured yet, each swapped for its measurement once one posts` : 'every day so far has been measured'}</i></li>`
+    + `</ul>`
+    + (seen && seen.noaaSeasonIn != null ? `<p class="drift-note">NOAA's record, the one forecasts are scored against, has ${seen.noaaSeasonIn.toFixed(1)} in through ${monDay(seen.noaaThrough)}. `
+      + `The two records don't always put a storm on the same day, so they are never mixed inside a score.</p>` : '');
+}
+function renderDocsRecord() { try { renderRecord(); } catch (e) { console.error('docs record', e); } }
+SS.on(kind => { if (kind === 'model') renderDocsRecord(); });
+renderDocsRecord();
+/*</LINKED>*/
+
 if (REDUCED) SS.showFull(); else SS.replay();          // the snow starts falling as the page opens
 /*<BENCH>*/setBench(wide());/*</BENCH>*/
 route();

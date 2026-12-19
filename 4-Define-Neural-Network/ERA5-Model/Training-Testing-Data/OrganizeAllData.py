@@ -7,8 +7,8 @@ import argparse
 #Anchor every path to this file so the script works from any working directory and survives folder moves
 THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 NETWORK_ROOT = os.path.dirname(THIS_DIR)
-PROJECT_DIR = os.path.dirname(NETWORK_ROOT)
-YEARLY_WEATHER_DIR = os.path.join(PROJECT_DIR, '3-Define-Data-Pipeline', 'Yearly-Weather-Storage')
+PROJECT_DIR = os.path.dirname(os.path.dirname(NETWORK_ROOT))
+YEARLY_WEATHER_DIR = os.path.join(PROJECT_DIR, '3-Define-Data-Pipeline', 'ERA5-Model', 'Yearly-Weather-Storage')
 COMBINED_DATA_DIR = os.path.join(NETWORK_ROOT, 'Training-Testing-Data')
 
 def main():

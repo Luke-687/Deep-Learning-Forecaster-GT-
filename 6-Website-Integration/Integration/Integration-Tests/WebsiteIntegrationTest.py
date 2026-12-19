@@ -1,6 +1,6 @@
 #===== PROJECT OVERVIEW =====
 #Created: Luke O'Callaghan, 12/14/26
-#Purpose: Checks every link between the trained network and the Summit Stake website: the checkpoint, the copied network definition, the live metric math, the forecast run, the rolling array, the web server, and the built page.
+#Purpose: Checks every link between the trained network and the Summit Stake website: the checkpoint, the copied network definition, the live metric math, the forecast run, the rolling array, the measured snowfall and scores, the web server, and the built page.
 #Notes: Run before trusting a new checkpoint or after editing anything in Integration or Front-End. Nothing here writes into Rolling-Predictions, every saved file goes to a temporary folder. Built with Claude Code.
 
 #===== HOW TO RUN =====
@@ -29,10 +29,11 @@ thisDirectory = os.path.dirname(os.path.abspath(__file__))
 integrationDirectory = os.path.dirname(thisDirectory)
 websiteDirectory = os.path.join(os.path.dirname(integrationDirectory), "Front-End")
 projectRoot = os.path.dirname(os.path.dirname(integrationDirectory))
-trainingNetworkRoot = os.path.join(projectRoot, "4-Define-Neural-Network", "Neural-Network-(1980|2020)")
+trainingNetworkRoot = os.path.join(projectRoot, "4-Define-Neural-Network", "ERA5-Model", "Neural-Network-(1980|2020)")
 sys.path.insert(0, integrationDirectory)
 import SnowNetworkDefinition as definition
 import LiveForecastPipeline as pipeline
+import ObservedSnowfall as observed
 import RunSummitStake as server
 
 #===== RECORD EVERY CHECK =====
@@ -50,9 +51,9 @@ def checkCheckpoint(modelFile):
     checkpointPath = pipeline.locateCheckpoint(modelFile)
     check('checkpoint found', os.path.isfile(checkpointPath), os.path.relpath(checkpointPath, integrationDirectory))
     network, metricMeans, metricDeviations, modelInfo = pipeline.loadTrainedModel(checkpointPath)
-    check('architecture is 56-128-64', modelInfo['architecture'] == '56-128-64', modelInfo['architecture'])
+    check('architecture is 56-64-32', modelInfo['architecture'] == '56-64-32', modelInfo['architecture'])
     check('dropout is 0.2', abs(modelInfo['dropout'] - 0.2) < 1e-9, modelInfo['dropout'])
-    check('fit-validation split is 38-3', modelInfo['fitValidationSplit'] == '38-3', modelInfo['fitValidationSplit'])
+    check('fit-validation split is 7-2', modelInfo['fitValidationSplit'] == '7-2', modelInfo['fitValidationSplit'])
     check('normalizer has 56 columns', metricMeans.shape == (56,) and metricDeviations.shape == (56,))
     check('no zero deviations in the normalizer', bool((np.asarray(metricDeviations) > 0).all()))
     check('network is in eval mode', not network.training)
@@ -158,7 +159,7 @@ def checkLiveForecast(network, metricMeans, metricDeviations, modelInfo):
     section('LIVE FORECAST (Open Meteo)')
     outlook, windowPredictions = pipeline.runForecast(network, metricMeans, metricDeviations, modelInfo, pipeline.buildOpenMeteoClient())
     days = outlook['days']
-    check('at least 15 forecast days', len(days) >= 15, len(days))
+    check('at least 8 forecast days', len(days) >= 8, len(days))
     check('every chance between 0 and 100', all(0 <= d['chance'] <= 100 for d in days))
     check('every total finite and not negative', all(np.isfinite(d['total']) and d['total'] >= 0 for d in days))
     check('expected snow equals chance times amount if snowing', all(abs(d['expectedMm'] - d['likelihood'] * d['amountIfSnowingMm']) < 0.05 for d in days))
@@ -166,7 +167,7 @@ def checkLiveForecast(network, metricMeans, metricDeviations, modelInfo):
     check('winds, temperatures and rain look physical', all(0 <= d['windMph'] < 250 and 0 <= d['windDir'] < 360 and -60 < d['loF'] <= d['hiF'] < 90 and 0 <= d['rainIn'] < 10 for d in days))
     localToday = date.today()
     covered = {d['date'] for d in days}
-    check("the website's 14 local days are all covered", all((localToday + timedelta(days=i)).isoformat() in covered for i in range(14)))
+    check("the website's 7 local days are all covered", all((localToday + timedelta(days=i)).isoformat() in covered for i in range(7)))
     check('rolling rows match the outlook', len(windowPredictions) == len(days) and all(abs(float(row[2]) - d['expectedMm']) < 0.01 for row, d in zip(windowPredictions, days)))
     sanity = outlook['sanity']
     print(f'  note  worst live metric sits {sanity["worstDeviation"]} deviations from the training mean' + (f' ({", ".join(sanity["suspectFeatures"])})' if sanity['suspectFeatures'] else ''))
@@ -187,6 +188,90 @@ def checkSeasonSnowpack():
     check('through is the day before the window', snowpack['through'] == (observed + timedelta(days=2)).isoformat(), snowpack['through'])
     early = pipeline.seasonSnowpack(rows, observed)
     check('a window that starts before the observed date adds nothing', early['inches'] == pipeline.observedSeasonSnowfallIn and early['through'] == observed.isoformat(), early)
+
+#===== 5c. MEASURED SNOWFALL AND SCORES =====
+#The two outside records, the season total built from them, and the score of every archived forecast. Stand-in records are
+#used so the numbers can be worked out by hand; the live pull is checked separately and saves into the temporary folder
+def checkObservedRecords(offline):
+    section('MEASURED SNOWFALL AND SCORES')
+    form = ("PRELIMINARY LOCAL CLIMATOLOGICAL DATA MONTH YEAR\nDECEMBER  2026\n"
+            "1 13 5 9 16 -7 56 0 0.01 0.2 4 63.5 108 300 (NW) 235 42 9 1269\n"
+            "2 25 13 19 16 3 46 0 T T 4 23.1 39 310 (NW) 473 85 5\n"
+            "3 38 10 24 14 10 41 0 1.96 2.4 4 65.9 126 270 (W) 0 0 10 12469\n"
+            "4 11 0\n"
+            "SUM 76 28 ---- ---- ---- 143 0 1.97 2.6 ---- 152.5 ---- ---- 708 ---- 24 ----\n")
+    days = observed.readF6Text(form, 2026, 12)
+    check('the F6 form reads each day, a trace as zero, and skips days still to come', days == {date(2026, 12, 1): 5.08, date(2026, 12, 2): 0.0, date(2026, 12, 3): 60.96}, days)
+    def raises(function):
+        try:
+            function()
+            return False
+        except ValueError:
+            return True
+    check('a form whose days do not add to its own total is refused', raises(lambda: observed.readF6Text(form.replace('SUM 76 28 ---- ---- ---- 143 0 1.97 2.6', 'SUM 76 28 ---- ---- ---- 143 0 1.97 9.9'), 2026, 12)))
+    check('a form for the wrong month is refused', raises(lambda: observed.readF6Text(form, 2026, 11)))
+    check('the season runs from July 1', observed.seasonStart(date(2027, 2, 3)) == date(2026, 7, 1) and observed.seasonStart(date(2026, 7, 1)) == date(2026, 7, 1)
+          and observed.seasonMonths(date(2026, 9, 9)) == [(2026, 7), (2026, 8), (2026, 9)])
+
+    with tempfile.TemporaryDirectory() as temporaryDirectory:
+        path = os.path.join(temporaryDirectory, 'observed.npy')
+        noaa = {date(2026, 7, 1): 0.0, date(2026, 12, 1): 30.0, date(2026, 12, 2): 10.0}
+        f6 = {date(2026, 7, 1): 0.0, date(2026, 12, 1): 25.4, date(2026, 12, 2): 0.0, date(2026, 12, 3): 50.8}
+        stored, report = observed.updateObservedSnowfall(date(2026, 12, 4), path, lambda start, end: noaa, lambda year, month: {day: mm for day, mm in f6.items() if (day.year, day.month) == (year, month)})
+        lookup = observed.observedLookup(stored)
+        check('both records fold into one array, NaN where a record has not posted', lookup[date(2026, 12, 3)] == (None, 50.8) and lookup[date(2026, 12, 1)] == (30.0, 25.4) and not report['errors'], report)
+        def downNoaa(start, end):
+            raise ConnectionError('no wifi')
+        stored, report = observed.updateObservedSnowfall(date(2026, 12, 4), path, downNoaa, lambda year, month: {})
+        check('a record that cannot be reached keeps its earlier days', observed.observedLookup(stored)[date(2026, 12, 1)] == (30.0, 25.4) and len(report['errors']) == 1, report['errors'])
+
+        rolling = np.array([[date(2026, 12, 2), 0.9, 254.0, 260.0],    #measured, so the forecast is not used
+                            [date(2026, 12, 4), 0.5, 25.4, 50.8],      #nothing has measured it, 1 inch predicted
+                            [date(2026, 12, 5), 0.5, 50.8, 60.0]], dtype=object)   #the window's first day, the website counts it
+        season = observed.seasonSnowfall(rolling, date(2026, 12, 5), stored)
+        check('the season sums measured days (F6 first) and forecasts only unmeasured ones', abs(season['measuredIn'] - 3.0) < 1e-9 and abs(season['predictedIn'] - 1.0) < 1e-9
+              and abs(season['inches'] - 4.0) < 1e-9 and season['predictedDays'] == ['2026-12-04'], season)
+        check('through is the day before the window when nothing has measured past it', season['through'] == '2026-12-04' and season['measuredThrough'] == '2026-12-03', season['through'])
+        pipelineSeason = pipeline.seasonSnowpack(rolling, date(2026, 12, 5), stored)
+        check('the website snowpack uses the measured record once it reaches the season start', pipelineSeason == season)
+        check('without a measured record it falls back to the hand-entered total', pipeline.seasonSnowpack(rolling, date(2026, 12, 5), stored[1:])['measuredIn'] == pipeline.observedSeasonSnowfallIn)
+        early = observed.seasonSnowfall(rolling, date(2026, 12, 2), stored)
+        check('a measured day inside the window moves through past it, so the website never counts it twice', early['through'] == '2026-12-03', early['through'])
+
+        archive = np.empty((2, 2), dtype=object)
+        archive[0] = [date(2026, 12, 1), np.array([[date(2026, 11, 29), 0.8, 25.4, 30.0], [date(2026, 11, 30), 0.3, 50.8, 60.0], [date(2026, 12, 2), 0.9, 0.0, 1.0]], dtype=object)]
+        archive[1] = [date(2026, 12, 3), np.array([[date(2026, 12, 2), 0.7, 10.0, 12.0]], dtype=object)]   #NOAA has not measured Dec 3
+        scores = observed.scoreArchive(archive, stored)
+        check('every forecast of a NOAA-measured day is scored, nothing else', len(scores) == 3 and all(row[observed.scoreObserved] == 30.0 for row in scores), len(scores))
+        summary = observed.scoreSummary(scores)
+        overall = summary['overall']
+        #two real forecasts of 1 in and 2 in against 30 mm: misses 4.6 and 20.8 mm, chances 0.8 (right) and 0.3 (wrong)
+        check('scores match the training script: mean miss, bias and snow-or-not', overall['n'] == 2 and abs(overall['maeIn'] - round(12.7 / 25.4, 2)) < 1e-9
+              and abs(overall['biasIn'] - round(8.1 / 25.4, 2)) < 1e-9 and overall['accuracy'] == 0.5, overall)
+        check('a run made after its day began is not scored', [row['leadDays'] for row in summary['byLead']] == [1, 2])
+
+        savedDirectory = pipeline.rollingDirectory
+        pipeline.rollingDirectory = temporaryDirectory
+        savedPath = observed.observedPath
+        observed.observedPath = path
+        try:
+            outlook = pipeline.attachRecords({'model': {}}, rolling, archive, date(2026, 12, 5), 'test')
+        finally:
+            pipeline.rollingDirectory = savedDirectory
+            observed.observedPath = savedPath
+        check('the score array is saved beside the forecasts', os.path.isfile(os.path.join(temporaryDirectory, 'forecastScores(test).npy')))
+        firstDay = outlook['archive'][0]
+        check('the website archive carries what each day measured', firstDay['noaaIn'] == round(30.0 / 25.4, 2) and firstDay['f6In'] == 1.0 and outlook['archive'][1]['noaaIn'] is None, firstDay)
+        check('and the scores and how far each record has reached', outlook['scores']['overall']['n'] == 2 and outlook['observed']['noaaThrough'] == '2026-12-02' and outlook['observed']['f6Through'] == '2026-12-03')
+
+    if offline:
+        print('  skip  the live pull of both records needs the internet')
+        return
+    stored, report = observed.updateObservedSnowfall()
+    status = observed.observedStatus(stored)
+    check('live, NOAA and the observatory both answer', not report['errors'] and status['noaaThrough'] and status['f6Through'], report['errors'] or status)
+    seasonDays = [day for day in observed.observedLookup(stored) if day >= observed.seasonStart(date.today())]
+    check('and the season is covered from July 1', min(seasonDays) == observed.seasonStart(date.today()) if seasonDays else False, f'{len(seasonDays)} days')
 
 #===== 6. THE WEB SERVER =====
 def fetch(url, method = 'GET'):
@@ -238,11 +323,12 @@ def checkWebsite():
     check('the work in progress chart is not built in', 'avyChart' not in html)
     check('the served page has no test bench', all(text not in html for text in ('id="bench"', 'id="benchToggle"', 'summitStake.bench', 'syncBench')))
     check('it starts the map from the season snowfall so far', 'START_SNOWPACK_IN = 28.2' in html and 'info.snowpack' in html)
+    check('the docs have the day dropdown, the accuracy table and the season total', all(text in html for text in ('id="recBtn"', 'role="listbox"', 'id="accRows"', 'id="seasonBox"')))
     benchPage = os.path.join(websiteDirectory, 'summit-stake-bench.html')
     check('summit-stake-bench.html exists', os.path.isfile(benchPage))
     benchHtml = open(benchPage, encoding='utf-8').read()
     check('the bench page has the bench', 'id="bench"' in benchHtml and 'syncBench' in benchHtml)
-    check('the bench page is never linked to the model', server.outlookMarker not in benchHtml and "fetch('api/outlook'" not in benchHtml and 'linkModel' not in benchHtml)
+    check('the bench page is never linked to the model', server.outlookMarker not in benchHtml and "fetch('api/outlook'" not in benchHtml and 'linkModel' not in benchHtml and 'recBtn' not in benchHtml)
     check('no build markers are left in either page', not any(marker in text for text in (html, benchHtml) for marker in ('<BENCH>', '</BENCH>', '<LINKED>', '</LINKED>')))
     sourceDirectory = os.path.join(websiteDirectory, 'src')
     newestSource = max(os.path.getmtime(os.path.join(root, name)) for root, _, names in os.walk(sourceDirectory) for name in names)
@@ -285,10 +371,15 @@ def checkDailySchedule(network, metricMeans, metricDeviations, modelInfo):
         raise ConnectionError('no wifi')
     def newState():
         return server.ForecastState(network, metricMeans, metricDeviations, modelInfo, 6.0, server.dailyRunHourUtc, False)
-    savedRunForecast, savedDirectory, savedClock = pipeline.runForecast, pipeline.rollingDirectory, server.clockCheckSeconds
+    pullCount = [0]
+    def standInPull(*_, **__):
+        pullCount[0] += 1
+        return observed.loadObservedSnowfall(), {'errors': []}
+    savedRunForecast, savedDirectory, savedClock, savedPull = pipeline.runForecast, pipeline.rollingDirectory, server.clockCheckSeconds, observed.updateObservedSnowfall
     with tempfile.TemporaryDirectory() as temporaryDirectory:
         pipeline.rollingDirectory = temporaryDirectory
         pipeline.runForecast = standInForecast
+        observed.updateObservedSnowfall = standInPull
         try:
             state = newState()
             state.startUp()
@@ -298,6 +389,7 @@ def checkDailySchedule(network, metricMeans, metricDeviations, modelInfo):
             restarted = newState()
             restarted.startUp()
             check('a restart on the same forecast day serves the saved run, no second run', runCount[0] == 1 and restarted.outlook['issued'] == state.outlook['issued'] and restarted.outlook['stale'] is False)
+            check('but it still pulls the measured records, as every run does', pullCount[0] == 2, pullCount[0])
             check('and it waits for the same next run', restarted.nextRun == state.nextRun)
             restarted.startUp(runNow = True)
             check('--run_now forces a fresh run', runCount[0] == 2)
@@ -332,6 +424,7 @@ def checkDailySchedule(network, metricMeans, metricDeviations, modelInfo):
             check('then waits for the next day', state.nextRun == server.lastScheduledRun(datetime.now(utc), server.dailyRunHourUtc) + timedelta(days=1), state.nextRun.isoformat())
         finally:
             pipeline.runForecast, pipeline.rollingDirectory, server.clockCheckSeconds = savedRunForecast, savedDirectory, savedClock
+            observed.updateObservedSnowfall = savedPull
 
 #===== WIRING EVERYTHING TOGETHER =====
 def main():
@@ -343,12 +436,18 @@ def main():
     savedDirectory = pipeline.rollingDirectory
     temporaryDirectory = tempfile.mkdtemp()
     pipeline.rollingDirectory = temporaryDirectory
+    #The measured snowfall too: the checks read and write a copy, the real array is never touched
+    savedObservedPath = observed.observedPath
+    observed.observedPath = os.path.join(temporaryDirectory, os.path.basename(savedObservedPath))
+    if os.path.isfile(savedObservedPath):
+        shutil.copy(savedObservedPath, observed.observedPath)
     try:
         network, metricMeans, metricDeviations, modelInfo, checkpointPath = checkCheckpoint(inputs.model_file)
         checkDefinition(checkpointPath)
         checkMetricMath()
         checkRollingArray()
         checkSeasonSnowpack()
+        checkObservedRecords(inputs.offline)
         outlook = None
         if not inputs.offline:
             outlook, _ = checkLiveForecast(network, metricMeans, metricDeviations, modelInfo)
@@ -363,6 +462,7 @@ def main():
         checkDailySchedule(network, metricMeans, metricDeviations, modelInfo)
     finally:
         pipeline.rollingDirectory = savedDirectory
+        observed.observedPath = savedObservedPath
         shutil.rmtree(temporaryDirectory, ignore_errors=True)
     failed = [name for name, passed in results if not passed]
     print(f'\n**** {len(results) - len(failed)} of {len(results)} checks passed ****')

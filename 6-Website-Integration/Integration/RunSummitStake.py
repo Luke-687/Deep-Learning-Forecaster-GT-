@@ -13,7 +13,7 @@
 #To run a different model: put its snowNetwork(label).pt file in Integration/Model-Checkpoints and change this one line,
 #or leave it and start with   python3 RunSummitStake.py --model_file "snowNetwork(label).pt"
 #The architecture, normalizer, and test scores all travel inside the checkpoint, so nothing else needs editing.
-activeModelFile = "snowNetwork(128x64-d20-f38-v3).pt"
+activeModelFile = "snowNetwork(64x32-d20-f7-v2).pt"
 
 #===== DAILY FORECAST RUN =====
 #The network predicts whole UTC days, so the forecast runs once a day as a new UTC day begins, when no day in the outlook is part way through
@@ -33,12 +33,14 @@ import subprocess
 from datetime import datetime, timezone, timedelta
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import LiveForecastPipeline as pipeline
+import ObservedSnowfall as observed
 
 #===== OUTLINE =====
 #Load the chosen checkpoint once, run the live forecast, then serve two things and nothing else:
 #   /              the website, with the latest outlook written into it so the page opens on the model's numbers
 #   /api/outlook   the same outlook as json, which the open page re-reads to pick up the daily run
 #   /api/status    which model is running, when it last forecast, and the last error if Open Meteo failed
+#Each run, and each restart, first pulls the snow that actually fell (NOAA and the observatory's F6 form) so the season total and the docs page's scores use measured days
 #A background thread re-runs the forecast once a day; if Open Meteo cannot be reached the last saved outlook is served, marked stale, and the run is retried every 30 minutes until it works
 
 #===== DEFINE FILE PATHS =====
@@ -83,6 +85,7 @@ class ForecastState:
         #A short cache: it only spares Open Meteo repeat calls inside one run, every daily run fetches fresh weather
         self.openmeteo = pipeline.buildOpenMeteoClient(expireSeconds = 600)
         self.outlook = None
+        self.observedReport = None #What the last pull of the measured records reached, and any record that could not be reached
         self.lastError = None
         self.lastRun = None
         self.nextRun = None
@@ -91,9 +94,20 @@ class ForecastState:
         self.pageLock = threading.Lock()
         self.pageCache = (None, None, None) #(page modified time, outlook issued time, served bytes)
 
+    #Pull the measured snowfall records. A record that cannot be reached never stops the forecast, its earlier days stay on disk
+    def updateObservations(self):
+        if self.offline:
+            return
+        try:
+            self.observedReport = observed.updateObservedSnowfall()[1]
+        except Exception as error:
+            self.observedReport = {'errors': [f'{type(error).__name__}: {error}']}
+            print(f'Measured snowfall could not be updated, {self.observedReport["errors"][0]}')
+
     #One forecast run; a failure keeps the previous outlook and records why
     def refresh(self):
         with self.runLock:
+            self.updateObservations()
             if self.offline:
                 self.outlook = self.outlook or pipeline.loadLatestOutlook(self.modelInfo['label'])
                 self.lastError = None if self.outlook else 'offline and no saved outlook for this model yet'
@@ -130,6 +144,9 @@ class ForecastState:
         savedOutlook = None if (runNow or self.offline) else pipeline.loadLatestOutlook(self.modelInfo['label'])
         savedIssued = issuedTime(savedOutlook) if savedOutlook else None
         if savedIssued and savedIssued >= lastScheduledRun(datetime.now(timezone.utc), self.runHourUtc):
+            #No new forecast, but days may have been measured since it was saved, so pull them and recount before serving
+            self.updateObservations()
+            savedOutlook = pipeline.loadLatestOutlook(self.modelInfo['label'])
             self.outlook = dict(savedOutlook, stale = False)
             self.lastRun = savedIssued
             self.lastError = None
@@ -168,6 +185,7 @@ class ForecastState:
             'dailyRunUtc': f'{self.runHourUtc:02d}:00',
             'nextRun': self.nextRun.isoformat(timespec='seconds') if self.nextRun else None,
             'offline': self.offline,
+            'observed': dict(self.outlook.get('observed') or {}, errors = (self.observedReport or {}).get('errors', [])) if self.outlook else None,
             'runningSince': self.startedAt.isoformat(timespec='seconds'),
         }
 

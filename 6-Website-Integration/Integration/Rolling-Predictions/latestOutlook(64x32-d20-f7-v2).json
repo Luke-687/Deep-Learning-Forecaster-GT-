@@ -1,0 +1,357 @@
+{
+ "model": {
+  "file": "snowNetwork(64x32-d20-f7-v2).pt",
+  "label": "64x32-d20-f7-v2",
+  "architecture": "56-64-32",
+  "dropout": 0.2,
+  "fitYears": [
+   2016,
+   2022
+  ],
+  "validationYears": [
+   2023,
+   2024
+  ],
+  "testYears": [
+   2025,
+   2026
+  ],
+  "fitValidationSplit": "7-2",
+  "bestEpoch": 67,
+  "testMaeMm": 10.16,
+  "brierSkillScore": 0.695,
+  "accuracy": 0.908
+ },
+ "issued": "2026-12-19T00:18:39+00:00",
+ "source": "Open-Meteo",
+ "gridPoint": {
+  "lat": 44.5,
+  "lon": -71.5,
+  "elevationM": 1908
+ },
+ "sanity": {
+  "worstDeviation": 3.13,
+  "warnThreshold": 6.0,
+  "suspectFeatures": []
+ },
+ "stale": false,
+ "days": [
+  {
+   "date": "2026-12-18",
+   "total": 1.38,
+   "chance": 94,
+   "windMph": 22,
+   "windDir": 238,
+   "hiF": 13,
+   "loF": 3,
+   "rainIn": 0.0,
+   "expectedMm": 34.97,
+   "amountIfSnowingMm": 37.12,
+   "likelihood": 0.9421
+  },
+  {
+   "date": "2026-12-19",
+   "total": 0.96,
+   "chance": 90,
+   "windMph": 23,
+   "windDir": 275,
+   "hiF": 11,
+   "loF": 3,
+   "rainIn": 0.0,
+   "expectedMm": 24.28,
+   "amountIfSnowingMm": 26.93,
+   "likelihood": 0.9018
+  },
+  {
+   "date": "2026-12-20",
+   "total": 0.75,
+   "chance": 85,
+   "windMph": 18,
+   "windDir": 255,
+   "hiF": 8,
+   "loF": -3,
+   "rainIn": 0.0,
+   "expectedMm": 18.92,
+   "amountIfSnowingMm": 22.27,
+   "likelihood": 0.8497
+  },
+  {
+   "date": "2026-12-21",
+   "total": 5.05,
+   "chance": 99,
+   "windMph": 28,
+   "windDir": 281,
+   "hiF": 12,
+   "loF": 2,
+   "rainIn": 0.0,
+   "expectedMm": 128.32,
+   "amountIfSnowingMm": 129.03,
+   "likelihood": 0.9945
+  },
+  {
+   "date": "2026-12-22",
+   "total": 0.37,
+   "chance": 62,
+   "windMph": 32,
+   "windDir": 315,
+   "hiF": 8,
+   "loF": -2,
+   "rainIn": 0.0,
+   "expectedMm": 9.32,
+   "amountIfSnowingMm": 14.93,
+   "likelihood": 0.6242
+  },
+  {
+   "date": "2026-12-23",
+   "total": 0.03,
+   "chance": 24,
+   "windMph": 38,
+   "windDir": 249,
+   "hiF": 22,
+   "loF": -5,
+   "rainIn": 0.0,
+   "expectedMm": 0.87,
+   "amountIfSnowingMm": 3.7,
+   "likelihood": 0.2362
+  },
+  {
+   "date": "2026-12-24",
+   "total": 0.07,
+   "chance": 23,
+   "windMph": 48,
+   "windDir": 214,
+   "hiF": 38,
+   "loF": 21,
+   "rainIn": 0.43,
+   "expectedMm": 1.79,
+   "amountIfSnowingMm": 7.63,
+   "likelihood": 0.234
+  },
+  {
+   "date": "2026-12-25",
+   "total": 0.24,
+   "chance": 47,
+   "windMph": 35,
+   "windDir": 234,
+   "hiF": 37,
+   "loF": 13,
+   "rainIn": 0.1,
+   "expectedMm": 6.14,
+   "amountIfSnowingMm": 13.11,
+   "likelihood": 0.4685
+  }
+ ],
+ "snowpack": {
+  "inches": 30.46,
+  "through": "2026-12-17",
+  "seasonStart": "2026-07-01",
+  "measuredIn": 28.2,
+  "measuredThrough": "2026-12-15",
+  "measuredDays": {
+   "noaa": 0,
+   "f6": 168
+  },
+  "predictedIn": 2.26,
+  "predictedDays": [
+   "2026-12-16",
+   "2026-12-17"
+  ]
+ },
+ "archive": [
+  {
+   "date": "2026-12-17",
+   "history": [
+    {
+     "issued": "2026-12-18",
+     "leadDays": -1,
+     "chance": 56,
+     "expectedMm": 9.73,
+     "total": 0.38
+    }
+   ],
+   "noaaMm": null,
+   "noaaIn": null,
+   "f6In": null
+  },
+  {
+   "date": "2026-12-18",
+   "history": [
+    {
+     "issued": "2026-12-18",
+     "leadDays": 0,
+     "chance": 95,
+     "expectedMm": 37.42,
+     "total": 1.47
+    },
+    {
+     "issued": "2026-12-19",
+     "leadDays": -1,
+     "chance": 94,
+     "expectedMm": 34.97,
+     "total": 1.38
+    }
+   ],
+   "noaaMm": null,
+   "noaaIn": null,
+   "f6In": null
+  },
+  {
+   "date": "2026-12-19",
+   "history": [
+    {
+     "issued": "2026-12-18",
+     "leadDays": 1,
+     "chance": 89,
+     "expectedMm": 22.93,
+     "total": 0.9
+    },
+    {
+     "issued": "2026-12-19",
+     "leadDays": 0,
+     "chance": 90,
+     "expectedMm": 24.28,
+     "total": 0.96
+    }
+   ],
+   "noaaMm": null,
+   "noaaIn": null,
+   "f6In": null
+  },
+  {
+   "date": "2026-12-20",
+   "history": [
+    {
+     "issued": "2026-12-18",
+     "leadDays": 2,
+     "chance": 84,
+     "expectedMm": 17.18,
+     "total": 0.68
+    },
+    {
+     "issued": "2026-12-19",
+     "leadDays": 1,
+     "chance": 85,
+     "expectedMm": 18.92,
+     "total": 0.75
+    }
+   ],
+   "noaaMm": null,
+   "noaaIn": null,
+   "f6In": null
+  },
+  {
+   "date": "2026-12-21",
+   "history": [
+    {
+     "issued": "2026-12-18",
+     "leadDays": 3,
+     "chance": 99,
+     "expectedMm": 121.35,
+     "total": 4.78
+    },
+    {
+     "issued": "2026-12-19",
+     "leadDays": 2,
+     "chance": 99,
+     "expectedMm": 128.32,
+     "total": 5.05
+    }
+   ],
+   "noaaMm": null,
+   "noaaIn": null,
+   "f6In": null
+  },
+  {
+   "date": "2026-12-22",
+   "history": [
+    {
+     "issued": "2026-12-18",
+     "leadDays": 4,
+     "chance": 47,
+     "expectedMm": 5.46,
+     "total": 0.22
+    },
+    {
+     "issued": "2026-12-19",
+     "leadDays": 3,
+     "chance": 62,
+     "expectedMm": 9.32,
+     "total": 0.37
+    }
+   ],
+   "noaaMm": null,
+   "noaaIn": null,
+   "f6In": null
+  },
+  {
+   "date": "2026-12-23",
+   "history": [
+    {
+     "issued": "2026-12-18",
+     "leadDays": 5,
+     "chance": 14,
+     "expectedMm": 0.45,
+     "total": 0.02
+    },
+    {
+     "issued": "2026-12-19",
+     "leadDays": 4,
+     "chance": 24,
+     "expectedMm": 0.87,
+     "total": 0.03
+    }
+   ],
+   "noaaMm": null,
+   "noaaIn": null,
+   "f6In": null
+  },
+  {
+   "date": "2026-12-24",
+   "history": [
+    {
+     "issued": "2026-12-18",
+     "leadDays": 6,
+     "chance": 26,
+     "expectedMm": 2.5,
+     "total": 0.1
+    },
+    {
+     "issued": "2026-12-19",
+     "leadDays": 5,
+     "chance": 23,
+     "expectedMm": 1.79,
+     "total": 0.07
+    }
+   ],
+   "noaaMm": null,
+   "noaaIn": null,
+   "f6In": null
+  },
+  {
+   "date": "2026-12-25",
+   "history": [
+    {
+     "issued": "2026-12-19",
+     "leadDays": 6,
+     "chance": 47,
+     "expectedMm": 6.14,
+     "total": 0.24
+    }
+   ],
+   "noaaMm": null,
+   "noaaIn": null,
+   "f6In": null
+  }
+ ],
+ "scores": {
+  "overall": null,
+  "byLead": []
+ },
+ "observed": {
+  "station": "USW00014755",
+  "noaaThrough": "2026-12-12",
+  "f6Through": "2026-12-15",
+  "noaaSeasonIn": 23.27,
+  "f6SeasonIn": 28.2
+ }
+}

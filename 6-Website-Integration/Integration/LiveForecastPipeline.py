@@ -14,14 +14,14 @@ import pandas as pd
 import requests_cache
 from retry_requests import retry
 import SnowNetworkDefinition as definition
-import ObservedSnowfall as observed
+import SnowfallAccuracy as accuracy
 
 #===== OUTLINE =====
 #One forecast run: load a checkpoint, call Open Meteo once, build a 56 value vector per day, predict both hurdle heads
 #Each day becomes one row of the website outlook: snow total and chance from the network, wind, temperature, and rain from the forecast
-#Every run also merges into a rolling numpy array, the same [date, likelihood, amount, amount if snowing] rows 5-Live-Reporting keeps
-#Every archived forecast is scored against the snow NOAA measured that day, and the season total is summed from measured days (ObservedSnowfall.py)
-#The latest full outlook is saved as json so the website still has something to show if Open Meteo cannot be reached
+#Every run's predictions are appended to the snowfall accuracy array (SnowfallAccuracy.py), then NOAA is asked for every date still waiting on its report
+#Everything the website reads is recounted from that array: the front page's newest predictions, the season so far, and the scores against NOAA
+#The run itself (model, time, input check, each day's weather) is saved as json so a restart, or a failed Open Meteo call, still has an outlook to serve
 
 #===== DEFINE FILE PATHS =====
 thisDirectory = os.path.dirname(os.path.abspath(__file__))
@@ -30,24 +30,6 @@ rollingDirectory = os.path.join(thisDirectory, "Rolling-Predictions") #For end s
 cachePath = os.path.join(thisDirectory, ".cache") #requests_cache adds .sqlite
 
 #===== DEFINE LIVE DATA PROCESSING =====
-#Columns for the stored rolling prediction, held in the order 5-Live-Reporting stores them
-rollingDate = 0
-rollingLikelihood = 1
-rollingAmount = 2
-rollingAmountIfSnowing = 3
-rollingWidth = 4
-#The archive keeps every prediction ever made for a day instead of only the newest one, so the skill at each
-#lead time can be measured later. One row per forecast day, holding that day's whole nested history
-archiveDate = 0
-archiveHistory = 1
-#Columns inside a day's nested history, one row per run that predicted it
-issuedDate = 0
-issuedLikelihood = 1
-issuedAmount = 2
-issuedAmountIfSnowing = 3
-issuedWidth = 4
-#How far back the website is handed the archive: a whole season, so the docs page can reach every forecast the model has made
-archiveWebsiteDays = 366
 #Mount Washington summit, the same coordinates the CDS pull selected its grid column from
 washingtonLat, washingtonLong = 44.2705, -71.30325
 #ERA5 samples each day at these four UTC hours, the live vector has to be built from the same four or the columns do not line up
@@ -72,14 +54,10 @@ weatherModel = 'jma_seamless'
 #JMA does not serve the water vapour column, it is integrated from these pressure levels exactly as every training year was
 columnLevels = [1000, 975, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300, 250, 200]
 
-#===== OBSERVED SNOWFALL SO FAR THIS SEASON =====
-#The season total is now summed day by day from the measured record ObservedSnowfall.py keeps (the observatory's F6 forms, NOAA where a form
-#is missing), with the network's forecast used only for days nothing has measured yet. These two lines are only the fallback for a server
-#that has never reached either record: summit snowfall since July 1 from the observatory's preliminary monthly F6 forms
-#(mountwashington.org > Weather > Mount Washington Weather Archives > Monthly F6 Forms)
-#2026: July T, August T, September 0.0, October 4.0, November 18.7, December 1-14 5.5, so 28.2 inches through Dec 14
-observedSeasonSnowfallIn = 28.2
-observedThroughDate = date(2026, 12, 14)
+#Each day's forecast weather the website reads beside the snow, kept with the run's saved outlook
+weatherFields = ('windMph', 'windDir', 'hiF', 'loF', 'rainIn')
+#What is kept of a run in latestOutlook(label).json. The snow itself always comes from the accuracy array
+snapshotFields = ('model', 'issued', 'source', 'gridPoint', 'sanity', 'days')
 
 #===== FIND AND LOAD THE TRAINED NETWORK =====
 #Accepts a bare filename or name without .pt (looked for in Model-Checkpoints), or a full path to a checkpoint anywhere
@@ -345,6 +323,7 @@ def runForecast(network, metricMeans, metricDeviations, modelInfo, openmeteo, wa
     expectedSnow, snowChance, amountIfSnowing = definition.predictSnow(network, normalizedVectors)
     siteWeather = dailySiteWeather(hourlyTimes, hourlyValues, coveredDates)
 
+    issued = datetime.now(timezone.utc).isoformat(timespec='seconds')
     #Format printed results, the website's columns beside the network's own
     print(f'\n**** {len(coveredDates)} DAY SNOW FORECAST, MT WASHINGTON SUMMIT ({modelInfo["label"]}) ****')
     print(f'{"date":<12} {"likelihood":>11} {"amount":>10} {"if snowing":>12} {"wind":>11} {"hi/lo":>9} {"rain":>7}')
@@ -354,21 +333,11 @@ def runForecast(network, metricMeans, metricDeviations, modelInfo, openmeteo, wa
         weather = siteWeather[forecastDate]
         print(f'{str(forecastDate):<12} {snowChance[i]:10.0%} {expectedSnow[i]:7.1f} mm {amountIfSnowing[i]:9.1f} mm'
               f' {weather["windMph"]:4d} mph {weather["windDir"]:3d} {weather["hiF"]:3d}/{weather["loF"]:<3d}F {weather["rainIn"]:5.2f}"')
-        days.append({
-            'date': forecastDate.isoformat(),
-            #What the website reads: the expected snowfall in inches, the chance of any snow, and the day's weather
-            'total': round(float(expectedSnow[i]) / millimetresPerInch, 2),
-            'chance': int(round(float(snowChance[i]) * 100)),
-            **weather,
-            #The network's own outputs, kept in millimetres as it predicts them
-            'expectedMm': round(float(expectedSnow[i]), 2),
-            'amountIfSnowingMm': round(float(amountIfSnowing[i]), 2),
-            'likelihood': round(float(snowChance[i]), 4),
-        })
+        days.append({'date': forecastDate.isoformat(), **snowFields([issued, snowChance[i], expectedSnow[i], amountIfSnowing[i]]), **weather})
         windowPredictions.append([forecastDate, snowChance[i], expectedSnow[i], amountIfSnowing[i]])
     outlook = {
         'model': modelInfo,
-        'issued': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+        'issued': issued,
         'source': 'Open-Meteo',
         'gridPoint': gridPoint,
         'sanity': sanity,
@@ -377,177 +346,125 @@ def runForecast(network, metricMeans, metricDeviations, modelInfo, openmeteo, wa
     }
     return outlook, windowPredictions
 
-#===== ROLLING PREDICTION ARRAY =====
-#Earlier logs were saved with np.append and no axis, which flattened the array into one long 1D list
-#Reshape any such file back into rows so the date lookups below work on old and new logs alike
-def loadRollingForecast(rollingPath):
-    storedPredictions = np.load(rollingPath, allow_pickle=True)
-    if storedPredictions.ndim == 1:
-        if(len(storedPredictions) % rollingWidth != 0):
-            raise ValueError(f'Rolling log holds {len(storedPredictions)} values, not a multiple of {rollingWidth}')
-        storedPredictions = storedPredictions.reshape(-1, rollingWidth)
-    return storedPredictions
+#===== THE SNOWFALL ACCURACY ARRAY (SnowfallAccuracy.py) =====
+#Both files are named after the model that wrote them, so switching models never mixes two models' predictions
+def accuracyPath(modelLabel):
+    return os.path.join(rollingDirectory, f'snowfallAccuracy({modelLabel}).npy')
 
-#Merge the new window into whatever is already on disk, overwriting days that were predicted before and appending days that are new
-#A day inside the window is always rewritten, since a forecast made 2 days out beats the one made 13 days out
-def updateRollingForecast(rollingPath, windowPredictions):
-    if not os.path.isfile(rollingPath):
-        #Build the log as rows from the start so later appends keep their shape
-        return np.array(windowPredictions, dtype=object)
-    currentPredictions = loadRollingForecast(rollingPath)
-    allPredictedDays = [currentPredictions[i][rollingDate] for i in range(len(currentPredictions))]
-    updatedCount, addedCount = 0, 0
-    for windowRow in windowPredictions:
-        if windowRow[rollingDate] in allPredictedDays:
-            currentPredictions[allPredictedDays.index(windowRow[rollingDate])] = windowRow
-            updatedCount += 1
-        else:
-            #axis=0 appends a whole row, without it np.append flattens the log into a single 1D list
-            currentPredictions = np.append(currentPredictions, np.array([windowRow], dtype=object), axis=0)
-            allPredictedDays.append(windowRow[rollingDate])
-            addedCount += 1
-    print(f'Rolling array  {updatedCount} day(s) updated, {addedCount} day(s) added')
-    return currentPredictions
+def latestOutlookPath(modelLabel):
+    return os.path.join(rollingDirectory, f'latestOutlook({modelLabel}).json')
 
-#===== THE APPEND ONLY FORECAST ARCHIVE =====
-#The rolling array above overwrites a day every run, which is right for display but destroys the older forecasts
-#for that day. This keeps all of them: one row per forecast day, holding a nested array of every run that predicted
-#it. Lead time is the forecast day minus the day it was issued, so the drop off in accuracy can be measured
-def loadForecastArchive(archivePath):
-    storedArchive = np.load(archivePath, allow_pickle=True)
-    #Same guard the rolling log carries, an older one dimensional file is reshaped back into rows
-    if(storedArchive.ndim == 1 and len(storedArchive) and not isinstance(storedArchive[0], (list, np.ndarray))):
-        storedArchive = storedArchive.reshape(-1, 2)
-    return storedArchive
+#The array on disk, with anything an older server left in the older files carried over first. Those files are only moved
+#away after the array holding their predictions has been saved
+def loadAccuracyArray(modelLabel):
+    storedAccuracy, carried = accuracy.foldLegacyArchive(accuracy.loadAccuracy(accuracyPath(modelLabel)), rollingDirectory, modelLabel)
+    if carried:
+        accuracy.saveAccuracy(accuracyPath(modelLabel), storedAccuracy)
+    moved = accuracy.moveLegacyArrays(rollingDirectory, modelLabel)
+    if carried or moved:
+        print(f'Carried {carried} prediction(s) over from the older arrays, moved {", ".join(moved) or "nothing"} into Rolling-Predictions/{accuracy.supersededFolder}')
+    return storedAccuracy
 
-#One run's whole window folded into the archive. A day predicted before gains a row in its history, and a second
-#run on the same day replaces that day's entry rather than recording the same issue date twice
-def updateForecastArchive(archivePath, windowPredictions, runIssuedDate):
-    archivedDays = list(loadForecastArchive(archivePath)) if os.path.isfile(archivePath) else []
-    allArchivedDays = [row[archiveDate] for row in archivedDays]
-    newDays, newForecasts, replacedForecasts = 0, 0, 0
-    for windowRow in windowPredictions:
-        forecastRow = [runIssuedDate, windowRow[rollingLikelihood], windowRow[rollingAmount], windowRow[rollingAmountIfSnowing]]
-        if windowRow[rollingDate] in allArchivedDays:
-            dayHistory = list(archivedDays[allArchivedDays.index(windowRow[rollingDate])][archiveHistory])
-            issuedBefore = [historyRow[issuedDate] for historyRow in dayHistory]
-            if runIssuedDate in issuedBefore:
-                dayHistory[issuedBefore.index(runIssuedDate)] = forecastRow
-                replacedForecasts += 1
-            else:
-                dayHistory.append(forecastRow)
-                newForecasts += 1
-            #Oldest issue first, so a history always reads from the longest lead down to the shortest
-            dayHistory.sort(key = lambda historyRow: historyRow[issuedDate])
-            archivedDays[allArchivedDays.index(windowRow[rollingDate])][archiveHistory] = np.array(dayHistory, dtype=object)
-        else:
-            archivedDays.append([windowRow[rollingDate], np.array([forecastRow], dtype=object)])
-            allArchivedDays.append(windowRow[rollingDate])
-            newDays += 1
-            newForecasts += 1
-    archivedDays.sort(key = lambda row: row[archiveDate])
-    storedArchive = np.empty((len(archivedDays), 2), dtype=object)
-    for rowIndex, row in enumerate(archivedDays):
-        storedArchive[rowIndex][archiveDate], storedArchive[rowIndex][archiveHistory] = row[archiveDate], row[archiveHistory]
-    print(f'Forecast archive  {newDays} new day(s), {newForecasts} forecast(s) recorded, {replacedForecasts} replaced')
-    return storedArchive
-
-#The archive the website is handed, recent days only and already carrying each forecast's lead time in days
-def archiveForWebsite(storedArchive, windowStart, storedObserved = None):
-    earliestShown = windowStart - timedelta(days = archiveWebsiteDays)
-    measured = observed.observedLookup(storedObserved) if storedObserved is not None else {}
-    websiteArchive = []
-    for row in storedArchive:
-        forecastDay = pd.Timestamp(row[archiveDate]).date()
-        if(forecastDay < earliestShown):
-            continue
-        history = []
-        for historyRow in row[archiveHistory]:
-            issuedOn = pd.Timestamp(historyRow[issuedDate]).date()
-            history.append({'issued': issuedOn.isoformat(), 'leadDays': (forecastDay - issuedOn).days,
-                            'chance': round(float(historyRow[issuedLikelihood]) * 100),
-                            'expectedMm': round(float(historyRow[issuedAmount]), 2),
-                            'total': round(float(historyRow[issuedAmount]) / millimetresPerInch, 2)})
-        #What fell that day, once a record has it: NOAA is the label the network trained on and the one forecasts are scored against
-        noaaMm, f6Mm = measured.get(forecastDay, (None, None))
-        websiteArchive.append({'date': forecastDay.isoformat(), 'history': history,
-                               'noaaMm': noaaMm, 'noaaIn': None if noaaMm is None else round(noaaMm / millimetresPerInch, 2),
-                               'f6In': None if f6Mm is None else round(f6Mm / millimetresPerInch, 2)})
-    return websiteArchive
-
-#===== SEASON SNOWPACK FOR THE WEBSITE MAP =====
-#The season so far: every measured day as measured, and the network's expected snowfall only for days no record has reached yet.
-#The website adds the outlook's own days between `through` and its local today itself, so no day is counted twice
-#A server that has never reached a record falls back to the observed total above plus every logged day after it
-def seasonSnowpack(rollingPredictions, windowStart, storedObserved = None):
-    if storedObserved is not None and len(storedObserved):
-        seasonFirstDay = observed.seasonStart(windowStart - timedelta(days=1))
-        if seasonFirstDay in observed.observedLookup(storedObserved):
-            return observed.seasonSnowfall(rollingPredictions, windowStart, storedObserved, rollingDate, rollingAmount)
-    predictedSince, predictedDays = 0.0, []
-    for row in rollingPredictions:
-        rowDate = pd.Timestamp(row[rollingDate]).date()
-        if(observedThroughDate < rowDate < windowStart):
-            predictedSince += float(row[rollingAmount]) / millimetresPerInch
-            predictedDays.append(rowDate.isoformat())
+#===== WHAT THE WEBSITE READS =====
+#One prediction in the website's units: expected snowfall in inches and the chance of any snow, beside the network's own outputs in mm
+def snowFields(prediction):
     return {
-        'inches': round(observedSeasonSnowfallIn + predictedSince, 2),
-        'through': max(observedThroughDate, windowStart - timedelta(days=1)).isoformat(),
-        'seasonStart': observed.seasonStart(observedThroughDate).isoformat(),
-        'measuredIn': observedSeasonSnowfallIn,
-        'measuredThrough': observedThroughDate.isoformat(),
-        'measuredDays': None, #the hand-entered total, not a day by day record
-        'predictedIn': round(predictedSince, 2),
-        'predictedDays': sorted(predictedDays),
+        'total': round(float(prediction[accuracy.predictionAmount]) / millimetresPerInch, 2),
+        'chance': int(round(float(prediction[accuracy.predictionLikelihood]) * 100)),
+        'expectedMm': round(float(prediction[accuracy.predictionAmount]), 2),
+        'amountIfSnowingMm': round(float(prediction[accuracy.predictionAmountIfSnowing]), 2),
+        'likelihood': round(float(prediction[accuracy.predictionLikelihood]), 4),
+        'predictedAt': prediction[accuracy.predictionIssued],
     }
 
-#Everything the website reads beside the forecast itself, recounted from the arrays on disk: the season snowpack, the whole
-#season's forecast archive with what each day measured, and every scored forecast summarized by lead time. The scores are
-#also saved as their own array, forecastScores(label).npy, one row per scored forecast
-def attachRecords(outlook, rollingPredictions, storedArchive, windowStart, modelLabel):
-    storedObserved = observed.loadObservedSnowfall()
-    outlook['snowpack'] = seasonSnowpack(rollingPredictions, windowStart, storedObserved)
-    outlook['archive'] = archiveForWebsite(storedArchive, windowStart, storedObserved) if storedArchive is not None else []
-    storedScores = observed.scoreArchive(storedArchive, storedObserved, archiveDate, archiveHistory) if storedArchive is not None else np.empty((0, observed.scoreWidth), dtype=object)
-    np.save(os.path.join(rollingDirectory, f'forecastScores({modelLabel}).npy'), storedScores, allow_pickle=True)
-    outlook['scores'] = observed.scoreSummary(storedScores)
-    outlook['observed'] = observed.observedStatus(storedObserved, observed.seasonStart(windowStart - timedelta(days=1)))
+#The front page: the newest prediction (the last in each date's list) for every date from yesterday on, since forecast days are
+#UTC dates and in the evening in New Hampshire the UTC date has already turned. Each date's weather comes from the latest run
+def websiteDays(storedAccuracy, weatherDays = None, today = None):
+    firstShown = (today or accuracy.utcToday()) - timedelta(days = pastDayCount)
+    weatherByDate = {day['date']: {name: day[name] for name in weatherFields if name in day} for day in weatherDays or []}
+    days = []
+    for row in storedAccuracy:
+        newest = accuracy.newestPrediction(row)
+        if(row[accuracy.accuracyDate] < firstShown or newest is None):
+            continue
+        forecastDay = row[accuracy.accuracyDate].isoformat()
+        days.append({'date': forecastDay, **snowFields(newest), **weatherByDate.get(forecastDay, {})})
+    return days
+
+#The docs page and the map: every date of this season with every prediction made for it in the order they were made, the run days
+#that should have predicted it but did not (`missed`), and NOAA's report once it has posted. `scored` marks the predictions that
+#count toward the scores (made before the date began, first run of its day)
+def websiteRecord(storedAccuracy, today = None):
+    firstDay = accuracy.seasonStart(today or accuracy.utcToday())
+    allRunDays = accuracy.runDays(storedAccuracy)
+    firstRunDay, lastRunDay = (allRunDays[0], allRunDays[-1]) if allRunDays else (None, None)
+    record = []
+    for row in storedAccuracy:
+        forecastDay = row[accuracy.accuracyDate]
+        if(forecastDay < firstDay):
+            continue
+        counted = set(accuracy.scoredIndices(row))
+        history = [{'issued': prediction[accuracy.predictionIssued][:10], 'time': prediction[accuracy.predictionIssued],
+                    'leadDays': accuracy.leadDays(forecastDay, prediction[accuracy.predictionIssued]),
+                    'chance': int(round(float(prediction[accuracy.predictionLikelihood]) * 100)),
+                    'expectedMm': round(float(prediction[accuracy.predictionAmount]), 2),
+                    'total': round(float(prediction[accuracy.predictionAmount]) / millimetresPerInch, 2),
+                    'scored': predictionIndex in counted}
+                   for predictionIndex, prediction in enumerate(row[accuracy.accuracyPredictions])]
+        noaaMm = row[accuracy.accuracyNoaa]
+        record.append({'date': forecastDay.isoformat(), 'history': history,
+                       'missed': accuracy.missedRunDays(row, firstRunDay, lastRunDay, pastDayCount, forecastDayCount),
+                       'noaaMm': None if noaaMm is None else round(float(noaaMm), 2),
+                       'noaaIn': None if noaaMm is None else round(float(noaaMm) / millimetresPerInch, 2)})
+    return record
+
+#Everything the website reads, recounted from the array: the front page days, the season record, the scores, and how far NOAA has reached
+def attachRecord(outlook, storedAccuracy, noaaReport = None):
+    outlook['days'] = websiteDays(storedAccuracy, outlook.get('days'))
+    outlook['record'] = websiteRecord(storedAccuracy)
+    outlook['scores'] = accuracy.scoreSummary(storedAccuracy)
+    outlook['noaa'] = dict(accuracy.noaaStatus(storedAccuracy), lastSync = noaaReport)
     return outlook
 
-#Save both the rolling history and the latest whole outlook, each named after the model that made it
-def saveForecast(outlook, windowPredictions):
-    os.makedirs(rollingDirectory, exist_ok=True)
+#===== SAVE A RUN =====
+#The run's predictions are appended to the accuracy array, then NOAA is asked for every date still waiting on its report, so the NOAA
+#call always follows the Open Meteo call. The array is saved, and the run itself is kept as json for a restart
+def saveForecast(outlook, windowPredictions, syncNoaa = True):
     modelLabel = outlook['model']['label']
-    rollingPath = os.path.join(rollingDirectory, f'rollingForecast({modelLabel}).npy')
-    rollingPredictions = updateRollingForecast(rollingPath, windowPredictions)
-    np.save(rollingPath, rollingPredictions, allow_pickle=True)
-    windowStart = min(pd.Timestamp(row[rollingDate]).date() for row in windowPredictions)
-    #Every run's whole window is kept, so each day accumulates the history the docs page reads
-    archivePath = os.path.join(rollingDirectory, f'forecastArchive({modelLabel}).npy')
-    storedArchive = updateForecastArchive(archivePath, windowPredictions, date.fromisoformat(outlook['issued'][:10]))
-    np.save(archivePath, storedArchive, allow_pickle=True)
-    attachRecords(outlook, rollingPredictions, storedArchive, windowStart, modelLabel)
-    latestPath = os.path.join(rollingDirectory, f'latestOutlook({modelLabel}).json')
-    with open(latestPath, 'w', encoding='utf-8') as latestFile:
-        json.dump(outlook, latestFile, indent=1)
-    print(f'Saved {len(rollingPredictions)} rolling prediction(s) to {rollingPath}')
-    return rollingPath, latestPath
+    storedAccuracy = accuracy.addPredictions(loadAccuracyArray(modelLabel), windowPredictions, outlook['issued'])
+    noaaReport = accuracy.syncNoaa(storedAccuracy) if syncNoaa else None
+    accuracy.saveAccuracy(accuracyPath(modelLabel), storedAccuracy)
+    with open(latestOutlookPath(modelLabel), 'w', encoding='utf-8') as latestFile:
+        json.dump({name: outlook[name] for name in snapshotFields if name in outlook}, latestFile, indent=1)
+    attachRecord(outlook, storedAccuracy, noaaReport)
+    season = accuracy.seasonTotal(storedAccuracy, accuracy.utcToday() - timedelta(days=1))
+    print(f'Season so far  {season["inches"]:.1f} in through {season["through"]}: NOAA {season["noaaIn"]:.1f} in over {season["noaaDays"]} days,'
+          f' newest predictions {season["modelIn"]:.1f} in over {len(season["modelDays"])} days')
+    print(f'Saved the snowfall accuracy array, {len(storedAccuracy)} dates, to {accuracyPath(modelLabel)}')
+    return accuracyPath(modelLabel), latestOutlookPath(modelLabel)
 
-#The last outlook this model saved, for when Open Meteo cannot be reached, marked stale so the website says so
-def loadLatestOutlook(modelLabel):
-    latestPath = os.path.join(rollingDirectory, f'latestOutlook({modelLabel}).json')
-    if not os.path.isfile(latestPath):
+#When this model's last run was made, read from its saved outlook, so a restart can tell whether today's run already happened
+def latestIssued(modelLabel):
+    try:
+        with open(latestOutlookPath(modelLabel), encoding='utf-8') as latestFile:
+            return datetime.fromisoformat(json.load(latestFile)['issued'])
+    except (OSError, KeyError, TypeError, ValueError):
         return None
-    with open(latestPath, encoding='utf-8') as latestFile:
-        outlook = json.load(latestFile)
-    outlook['stale'] = True
-    #Recount the snowpack, archive and scores from the arrays, so newly measured days show on a restart without waiting for the next run
-    rollingPath = os.path.join(rollingDirectory, f'rollingForecast({modelLabel}).npy')
-    archivePath = os.path.join(rollingDirectory, f'forecastArchive({modelLabel}).npy')
-    if(outlook.get('days') and os.path.isfile(rollingPath)):
-        attachRecords(outlook, loadRollingForecast(rollingPath), loadForecastArchive(archivePath) if os.path.isfile(archivePath) else None,
-                      date.fromisoformat(outlook['days'][0]['date']), modelLabel)
-    return outlook
+
+#The last run this model saved, for a restart or when Open Meteo cannot be reached, marked stale so the website says so.
+#Its snow is recounted from the array; with syncNoaa, NOAA is asked first so dates it posted since the run show straight away
+def loadLatestOutlook(modelLabel, syncNoaa = False):
+    if not os.path.isfile(latestOutlookPath(modelLabel)):
+        return None
+    with open(latestOutlookPath(modelLabel), encoding='utf-8') as latestFile:
+        savedOutlook = json.load(latestFile)
+    outlook = dict({name: savedOutlook[name] for name in snapshotFields if name in savedOutlook}, stale = True)
+    storedAccuracy = loadAccuracyArray(modelLabel)
+    noaaReport = None
+    if syncNoaa:
+        noaaReport = accuracy.syncNoaa(storedAccuracy)
+        accuracy.saveAccuracy(accuracyPath(modelLabel), storedAccuracy)
+    return attachRecord(outlook, storedAccuracy, noaaReport)
 
 #===== RUN ON ITS OWN =====
 #python3 LiveForecastPipeline.py runs one forecast and saves it, the same job RunSummitStake.py repeats once a day
@@ -558,6 +475,5 @@ if __name__ == '__main__':
     parser.add_argument('--warn_deviations', type=float, default=6.0, help='flag live metrics this far outside the training range')
     inputs = parser.parse_args()
     network, metricMeans, metricDeviations, modelInfo = loadTrainedModel(locateCheckpoint(inputs.model_file))
-    observed.updateObservedSnowfall()
     outlook, windowPredictions = runForecast(network, metricMeans, metricDeviations, modelInfo, buildOpenMeteoClient(), inputs.warn_deviations)
     saveForecast(outlook, windowPredictions)

@@ -166,21 +166,24 @@
     <!--<LINKED>-->
     <div class="drift px-panel cream">
       <h2>FORECAST VS. WHAT FELL</h2>
-      <p>Every daily run keeps its own copy of each day it predicts. Pick a day to read back every forecast the model made for it, from a week out down to the day itself, and once the day is over, the snow that actually fell. Lead time is how many days ahead of the day the run was made.</p>
+      <p>Pick a day to see every forecast the model made for it, in the order they were made: how many days ahead each run was, when it ran, and what it predicted. Once NOAA reports what fell, every forecast is set beside it. Forecast days are UTC days, 7 PM to 7 PM Eastern, so each evening's 7 PM run is made just as the next day begins.</p>
       <div class="drift-pick">
         <span class="lbl" id="recLbl">FORECAST DAY</span>
+        <button type="button" class="dd-step" id="recPrev" aria-label="Earlier day"><span class="tri l" aria-hidden="true"></span></button>
         <div class="dd" id="recDD">
           <button type="button" class="dd-btn" id="recBtn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="recLbl recBtn"></button>
           <ul class="dd-list" id="recList" role="listbox" tabindex="-1" aria-labelledby="recLbl" hidden></ul>
         </div>
+        <button type="button" class="dd-step" id="recNext" aria-label="Later day"><span class="tri r" aria-hidden="true"></span></button>
       </div>
+      <div class="rec-target" id="recTarget" aria-live="polite"></div>
       <ol class="drift-list" id="driftList"></ol>
       <p class="drift-note" id="driftNote"></p>
     </div>
     <div class="rec-grid">
       <div class="drift px-panel cream">
         <h2>HOW ACCURATE IT HAS BEEN</h2>
-        <p>Every forecast whose day has been measured, scored the way the network was tested: how far off the amount was, and whether it called snow or no snow right.</p>
+        <p>Every forecast whose day NOAA has reported, scored the way the network was tested: how far off the amount was, and whether it called snow or no snow right.</p>
         <div class="acc-stats" id="accStats"></div>
         <table class="acc-table" id="accTable" hidden>
           <thead><tr><th scope="col">LEAD</th><th scope="col" class="o-hide">SCORED</th><th scope="col">MISS (IN)</th><th scope="col">BIAS</th><th scope="col">RIGHT</th></tr></thead>
@@ -190,7 +193,7 @@
       </div>
       <div class="drift px-panel cream">
         <h2>SEASON SNOWFALL</h2>
-        <p>The summit's snow since July 1, the number the mountain map starts from. Measured days count as measured; the model's forecast stands in only for days nothing has measured yet.</p>
+        <p>The summit's snow since July 1, the number the mountain map starts from: NOAA's report for every day it has posted, and the model's newest forecast for the few days NOAA hasn't reached yet.</p>
         <div id="seasonBox"></div>
       </div>
     </div>

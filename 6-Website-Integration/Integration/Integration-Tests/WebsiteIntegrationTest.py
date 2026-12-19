@@ -1,6 +1,6 @@
 #===== PROJECT OVERVIEW =====
 #Created: Luke O'Callaghan, 12/14/26
-#Purpose: Checks every link between the trained network and the Summit Stake website: the checkpoint, the copied network definition, the live metric math, the forecast run, the rolling array, the measured snowfall and scores, the web server, and the built page.
+#Purpose: Checks every link between the trained network and the Summit Stake website: the checkpoint, the copied network definition, the live metric math, the forecast run, the snowfall accuracy array with its NOAA reports, season total and scores, the web server, and the built page.
 #Notes: Run before trusting a new checkpoint or after editing anything in Integration or Front-End. Nothing here writes into Rolling-Predictions, every saved file goes to a temporary folder. Built with Claude Code.
 
 #===== HOW TO RUN =====
@@ -33,7 +33,7 @@ trainingNetworkRoot = os.path.join(projectRoot, "4-Define-Neural-Network", "ERA5
 sys.path.insert(0, integrationDirectory)
 import SnowNetworkDefinition as definition
 import LiveForecastPipeline as pipeline
-import ObservedSnowfall as observed
+import SnowfallAccuracy as accuracy
 import RunSummitStake as server
 
 #===== RECORD EVERY CHECK =====
@@ -138,21 +138,42 @@ def checkMetricMath():
     check('high and low converted to Fahrenheit', sample['hiF'] == 34 and sample['loF'] == 23, f'{sample["hiF"]}/{sample["loF"]}')
     check('rain summed and converted to inches', abs(sample['rainIn'] - 0.24) < 1e-9, sample['rainIn'])
 
-#===== 4. THE ROLLING ARRAY =====
-def checkRollingArray():
-    section('ROLLING ARRAY')
+#===== 4. THE SNOWFALL ACCURACY ARRAY =====
+#[date, [predictions], NOAA report]: a row for every date from July 1, runs appended and never written over
+def checkAccuracyArray():
+    section('SNOWFALL ACCURACY ARRAY')
     with tempfile.TemporaryDirectory() as temporaryDirectory:
-        rollingPath = os.path.join(temporaryDirectory, 'rollingForecast(test).npy')
-        first = [[date(2026, 12, 1) + timedelta(days=i), 0.5, 5.0, 10.0] for i in range(14)]
-        np.save(rollingPath, pipeline.updateRollingForecast(rollingPath, first), allow_pickle=True)
-        second = [[date(2026, 12, 2) + timedelta(days=i), 0.9, 9.0, 10.0] for i in range(14)]
-        merged = pipeline.updateRollingForecast(rollingPath, second)
-        check('merged log keeps rows of 4', merged.ndim == 2 and merged.shape[1] == 4, merged.shape)
-        check('15 distinct days after a one day shift', len(merged) == 15 and len({row[0] for row in merged}) == 15)
-        check('overlapping days take the newer forecast', float(merged[1][1]) == 0.9 and float(merged[0][1]) == 0.5)
-        flat = np.array(first, dtype=object).reshape(-1)
-        np.save(rollingPath, flat, allow_pickle=True)
-        check('an old flattened log is reshaped back into rows', pipeline.loadRollingForecast(rollingPath).shape == (14, 4))
+        path = os.path.join(temporaryDirectory, 'snowfallAccuracy(test).npy')
+        today = date(2026, 12, 19)
+        stored = accuracy.loadAccuracy(path, today)
+        check('a new array has a row for every date from July 1 to today', len(stored) == 172 and stored[0, 0] == date(2026, 7, 1) and stored[-1, 0] == today, f'{len(stored)} rows')
+        check('every row starts with no predictions and a NOAA report of None', all(row[1] == [] and row[2] is None for row in stored) and stored.shape[1] == accuracy.accuracyWidth)
+        check('each row holds its own list', len({id(row[1]) for row in stored}) == len(stored))
+        first = [[today - timedelta(days=1) + timedelta(days=i), 0.5, 5.0, 10.0] for i in range(8)]
+        stored = accuracy.addPredictions(stored, first, '2026-12-19T00:10:00+00:00')
+        check('a run adds rows for the far end of its window', stored[-1, 0] == today + timedelta(days=6) and len(stored) == 178, stored[-1, 0])
+        second = [[today + timedelta(days=i), 0.9, 9.0, 10.0] for i in range(8)]
+        stored = accuracy.addPredictions(stored, second, '2026-12-20T00:10:00+00:00')
+        todayRow = stored[accuracy.rowIndexOf(stored, today)]
+        check('the next run is appended beside the first, nothing is written over', len(todayRow[1]) == 2 and todayRow[1][0][2] == 5.0 and todayRow[1][1][2] == 9.0)
+        check('the newest prediction is the last in the list', accuracy.newestPrediction(todayRow)[0] == '2026-12-20T00:10:00+00:00')
+        check('dates stay one row per day with no gaps', all((stored[i + 1, 0] - stored[i, 0]).days == 1 for i in range(len(stored) - 1)))
+        #A forced run the same evening, a run added late that was made earlier, and the same run recorded twice
+        stored = accuracy.addPredictions(stored, [[today, 0.7, 7.0, 10.0]], '2026-12-20T18:30:00+00:00')
+        stored = accuracy.addPredictions(stored, [[today, 0.6, 6.0, 10.0]], '2026-12-19T12:00:00+00:00')
+        stored = accuracy.addPredictions(stored, [[today, 0.7, 7.0, 10.0]], '2026-12-20T18:30:00+00:00')
+        times = [prediction[0] for prediction in accuracy.predictionsFor(stored, today)]
+        check('several runs a day are kept, in the order they were made', times == ['2026-12-19T00:10:00+00:00', '2026-12-19T12:00:00+00:00', '2026-12-20T00:10:00+00:00', '2026-12-20T18:30:00+00:00'], times)
+        check('the same run is never recorded twice', len(times) == len(set(times)))
+        check('a prediction is found by its date and the time it was made', accuracy.predictionAt(stored, today, '2026-12-19T12:00:00+00:00')[2] == 6.0
+              and accuracy.predictionAt(stored, today, '2026-12-21T00:10:00+00:00') is None and accuracy.predictionsFor(stored, date(2030, 1, 1)) == [])
+        accuracy.saveAccuracy(path, stored)
+        reloaded = accuracy.loadAccuracy(path, today)
+        check('saving and loading keeps every prediction', sum(len(row[1]) for row in reloaded) == 18 and reloaded[-1, 0] == today + timedelta(days=7))
+        early = accuracy.addPredictions(accuracy.loadAccuracy(os.path.join(temporaryDirectory, 'new.npy'), date(2026, 7, 1)), [[date(2026, 6, 30), 0.1, 0.0, 1.0]], '2026-07-01T00:10:00+00:00')
+        check('a prediction for a date before the first row adds that row', early[0, 0] == date(2026, 6, 30) and len(early[0, 1]) == 1)
+        check('the season runs from July 1', accuracy.seasonStart(date(2027, 2, 3)) == date(2026, 7, 1) and accuracy.seasonStart(date(2026, 7, 1)) == date(2026, 7, 1)
+              and accuracy.seasonStart(date(2026, 6, 30)) == date(2025, 7, 1))
 
 #===== 5. ONE LIVE FORECAST =====
 def checkLiveForecast(network, metricMeans, metricDeviations, modelInfo):
@@ -173,105 +194,103 @@ def checkLiveForecast(network, metricMeans, metricDeviations, modelInfo):
     print(f'  note  worst live metric sits {sanity["worstDeviation"]} deviations from the training mean' + (f' ({", ".join(sanity["suspectFeatures"])})' if sanity['suspectFeatures'] else ''))
     return outlook, windowPredictions
 
-#===== 5b. SEASON SNOWPACK =====
-#The map's starting snow: the observed total, plus logged predictions after the observed date and before the outlook window
-def checkSeasonSnowpack():
-    section('SEASON SNOWPACK')
-    observed = pipeline.observedThroughDate
-    rows = np.array([[observed - timedelta(days=1), 0.9, 254.0, 300.0],    #already inside the observed total
-                     [observed, 0.9, 254.0, 300.0],                         #the observed date itself, also counted already
-                     [observed + timedelta(days=1), 0.5, 25.4, 50.8],       #1 inch predicted after it
-                     [observed + timedelta(days=2), 0.5, 50.8, 60.0],       #2 inches
-                     [observed + timedelta(days=3), 0.5, 76.2, 90.0]], dtype=object)   #the window's first day, the website counts it
-    snowpack = pipeline.seasonSnowpack(rows, observed + timedelta(days=3))
-    check('observed total plus only the logged days between it and the window', abs(snowpack['inches'] - (pipeline.observedSeasonSnowfallIn + 3.0)) < 1e-9, snowpack['inches'])
-    check('through is the day before the window', snowpack['through'] == (observed + timedelta(days=2)).isoformat(), snowpack['through'])
-    early = pipeline.seasonSnowpack(rows, observed)
-    check('a window that starts before the observed date adds nothing', early['inches'] == pipeline.observedSeasonSnowfallIn and early['through'] == observed.isoformat(), early)
+#===== 5b. NOAA REPORTS, THE SEASON AND THE SCORES =====
+#Stand-in NOAA pulls, so every number can be worked out by hand; the live pull is checked at the end
+def checkNoaaSeasonScores(offline):
+    section('NOAA REPORTS, SEASON TOTAL AND SCORES')
+    today = date(2026, 12, 19)
+    stored = accuracy.loadAccuracy(os.path.join(tempfile.gettempdir(), 'never-saved.npy'), today)
+    waiting = accuracy.noaaWaitingDays(stored, today)
+    check('NOAA is asked only for dates 3 or more days old', waiting[0] == date(2026, 7, 1) and waiting[-1] == today - timedelta(days=accuracy.noaaLagDays), waiting[-1])
+    asked = []
+    def standInNoaa(start, end):
+        asked.append((start, end))
+        return {day: 2.0 for day in (start + timedelta(days=i) for i in range((end - start).days + 1)) if day <= date(2026, 12, 12) and day != date(2026, 11, 22)}
+    report = accuracy.syncNoaa(stored, today, standInNoaa)
+    check('every posted date gets its report, the rest stay None', report['filled'] == len(waiting) - 5 and stored[accuracy.rowIndexOf(stored, date(2026, 11, 22)), 2] is None
+          and stored[accuracy.rowIndexOf(stored, date(2026, 12, 12)), 2] == 2.0 and report['through'] == '2026-12-12', report)
+    asked.clear()
+    report = accuracy.syncNoaa(stored, today + timedelta(days=1), standInNoaa)
+    check('the next run asks again for only the dates still None', asked == [(date(2026, 11, 22), today - timedelta(days=2))] and report['asked'] == 6, asked)
+    def downNoaa(start, end):
+        raise ConnectionError('no wifi')
+    before = [row[2] for row in stored]
+    report = accuracy.syncNoaa(stored, today, downNoaa)
+    check('NOAA out of reach leaves the array as it was and says why', [row[2] for row in stored] == before and 'no wifi' in report['error'])
+    asked.clear()
+    long = accuracy.loadAccuracy(os.path.join(tempfile.gettempdir(), 'never-saved.npy'), date(2028, 1, 1))
+    long = accuracy.ensureDates(long, date(2026, 7, 1), date(2028, 1, 1))
+    accuracy.syncNoaa(long, date(2028, 1, 1), standInNoaa)
+    check('more than a year of waiting dates is asked for in pieces under a year', len(asked) == 2 and all((end - start).days < 365 for start, end in asked), asked)
 
-#===== 5c. MEASURED SNOWFALL AND SCORES =====
-#The two outside records, the season total built from them, and the score of every archived forecast. Stand-in records are
-#used so the numbers can be worked out by hand; the live pull is checked separately and saves into the temporary folder
-def checkObservedRecords(offline):
-    section('MEASURED SNOWFALL AND SCORES')
-    form = ("PRELIMINARY LOCAL CLIMATOLOGICAL DATA MONTH YEAR\nDECEMBER  2026\n"
-            "1 13 5 9 16 -7 56 0 0.01 0.2 4 63.5 108 300 (NW) 235 42 9 1269\n"
-            "2 25 13 19 16 3 46 0 T T 4 23.1 39 310 (NW) 473 85 5\n"
-            "3 38 10 24 14 10 41 0 1.96 2.4 4 65.9 126 270 (W) 0 0 10 12469\n"
-            "4 11 0\n"
-            "SUM 76 28 ---- ---- ---- 143 0 1.97 2.6 ---- 152.5 ---- ---- 708 ---- 24 ----\n")
-    days = observed.readF6Text(form, 2026, 12)
-    check('the F6 form reads each day, a trace as zero, and skips days still to come', days == {date(2026, 12, 1): 5.08, date(2026, 12, 2): 0.0, date(2026, 12, 3): 60.96}, days)
-    def raises(function):
-        try:
-            function()
-            return False
-        except ValueError:
-            return True
-    check('a form whose days do not add to its own total is refused', raises(lambda: observed.readF6Text(form.replace('SUM 76 28 ---- ---- ---- 143 0 1.97 2.6', 'SUM 76 28 ---- ---- ---- 143 0 1.97 9.9'), 2026, 12)))
-    check('a form for the wrong month is refused', raises(lambda: observed.readF6Text(form, 2026, 11)))
-    check('the season runs from July 1', observed.seasonStart(date(2027, 2, 3)) == date(2026, 7, 1) and observed.seasonStart(date(2026, 7, 1)) == date(2026, 7, 1)
-          and observed.seasonMonths(date(2026, 9, 9)) == [(2026, 7), (2026, 8), (2026, 9)])
+    #A small season by hand: NOAA for Dec 1-2, two predictions of Dec 3 (newest counts), nothing for Dec 4, a June 30 row from the season before
+    stored = accuracy.ensureDates(accuracy.rowsToArray([]), date(2026, 6, 30), date(2026, 12, 4))
+    stored[accuracy.rowIndexOf(stored, date(2026, 6, 30)), 2] = 254.0
+    stored[accuracy.rowIndexOf(stored, date(2026, 12, 1)), 2] = 25.4
+    stored[accuracy.rowIndexOf(stored, date(2026, 12, 2)), 2] = 50.8
+    stored[accuracy.rowIndexOf(stored, date(2026, 12, 2)), 1].append(['2026-12-01T00:10:00+00:00', 0.9, 999.0, 1000.0])   #NOAA wins over any prediction
+    stored[accuracy.rowIndexOf(stored, date(2026, 12, 3)), 1].extend([['2026-12-01T00:10:00+00:00', 0.5, 76.2, 80.0], ['2026-12-02T00:10:00+00:00', 0.5, 12.7, 20.0]])
+    season = accuracy.seasonTotal(stored, date(2026, 12, 4))
+    check('the season is NOAA where posted, the newest prediction where not, nothing where neither', abs(season['inches'] - 3.5) < 1e-9 and abs(season['noaaIn'] - 3.0) < 1e-9
+          and abs(season['modelIn'] - 0.5) < 1e-9 and season['modelDays'] == ['2026-12-03'] and '2026-12-04' in season['missingDays'], season)
+    check('and it starts on July 1, the day before belongs to last season', season['seasonStart'] == '2026-07-01' and season['noaaDays'] == 2)
 
+    #Scores: Dec 1 measured 30 mm, predicted 2 and 1 days out, again by a forced second run the day before, and once after the day
+    scoreArray = accuracy.ensureDates(accuracy.rowsToArray([]), date(2026, 12, 1), date(2026, 12, 3))
+    scoreArray[0, 2] = 30.0
+    scoreArray[0, 1].extend([['2026-11-29T00:10:00+00:00', 0.8, 25.4, 30.0], ['2026-11-30T00:10:00+00:00', 0.3, 50.8, 60.0],
+                             ['2026-11-30T18:00:00+00:00', 0.9, 0.0, 1.0], ['2026-12-02T00:10:00+00:00', 0.9, 0.0, 1.0]])
+    scoreArray[2, 1].append(['2026-12-02T00:10:00+00:00', 0.7, 10.0, 12.0])   #NOAA has not posted Dec 3
+    check('scored: made before the day began, first run of each day', accuracy.scoredIndices(scoreArray[0]) == [0, 1], accuracy.scoredIndices(scoreArray[0]))
+    summary = accuracy.scoreSummary(scoreArray)
+    overall = summary['overall']
+    #two forecasts of 1 in and 2 in against 30 mm: misses 4.6 and 20.8 mm, chances 0.8 (right) and 0.3 (wrong)
+    check('scores match the training script: mean miss, bias and snow-or-not', overall['n'] == 2 and abs(overall['maeIn'] - round(12.7 / 25.4, 2)) < 1e-9
+          and abs(overall['biasIn'] - round(8.1 / 25.4, 2)) < 1e-9 and overall['accuracy'] == 0.5, overall)
+    check('grouped by lead, with nothing from after the day', [row['leadDays'] for row in summary['byLead']] == [1, 2])
+    record = pipeline.websiteRecord(scoreArray, date(2026, 12, 19))
+    check('the website record marks which predictions are scored and carries NOAA in inches', [run['scored'] for run in record[0]['history']] == [True, True, False, False]
+          and record[0]['noaaIn'] == round(30.0 / 25.4, 2) and record[2]['noaaIn'] is None and record[0]['history'][3]['leadDays'] == -1, record[0]['history'])
+
+    #Missed runs: Dec 10 predicted by the runs on Dec 6, 7 and 9, so the Dec 8 run left nothing; the model's first run was Dec 6
+    missedArray = accuracy.ensureDates(accuracy.rowsToArray([]), date(2026, 12, 5), date(2026, 12, 12))
+    for runDay in (6, 7, 9):
+        missedArray = accuracy.addPredictions(missedArray, [[date(2026, 12, 10), 0.5, 5.0, 10.0]], f'2026-12-{runDay:02d}T00:10:00+00:00')
+    missedArray = accuracy.addPredictions(missedArray, [[date(2026, 12, 12), 0.5, 5.0, 10.0]], '2026-12-11T00:10:00+00:00')
+    dec10 = missedArray[accuracy.rowIndexOf(missedArray, date(2026, 12, 10))]
+    check('the run days the model was running on are known', accuracy.runDays(missedArray) == ['2026-12-06', '2026-12-07', '2026-12-09', '2026-12-11'])
+    check('a day the server did not run shows as a missed run, days before the first run do not',
+          accuracy.missedRunDays(dec10, '2026-12-06', '2026-12-11', 1, 7) == ['2026-12-08', '2026-12-10', '2026-12-11'], accuracy.missedRunDays(dec10, '2026-12-06', '2026-12-11', 1, 7))
+    record = pipeline.websiteRecord(missedArray, date(2026, 12, 19))
+    check('the website record lists each date\'s missed run days', next(day for day in record if day['date'] == '2026-12-10')['missed'] == ['2026-12-08', '2026-12-10', '2026-12-11'])
+
+    #The front page reads the newest prediction of each date from yesterday on, with the latest run's weather for that date
+    days = pipeline.websiteDays(scoreArray, [{'date': '2026-12-03', 'windMph': 40, 'windDir': 270, 'hiF': 20, 'loF': 10, 'rainIn': 0.0, 'total': 99}], date(2026, 12, 3))
+    check('the front page takes the newest prediction and that day\'s weather', [day['date'] for day in days] == ['2026-12-03'] and days[0]['expectedMm'] == 10.0
+          and days[0]['windMph'] == 40 and days[0]['total'] == round(10.0 / 25.4, 2), days)
+
+    #Carrying over an archive an older server left behind, then moving the older files away
     with tempfile.TemporaryDirectory() as temporaryDirectory:
-        path = os.path.join(temporaryDirectory, 'observed.npy')
-        noaa = {date(2026, 7, 1): 0.0, date(2026, 12, 1): 30.0, date(2026, 12, 2): 10.0}
-        f6 = {date(2026, 7, 1): 0.0, date(2026, 12, 1): 25.4, date(2026, 12, 2): 0.0, date(2026, 12, 3): 50.8}
-        stored, report = observed.updateObservedSnowfall(date(2026, 12, 4), path, lambda start, end: noaa, lambda year, month: {day: mm for day, mm in f6.items() if (day.year, day.month) == (year, month)})
-        lookup = observed.observedLookup(stored)
-        check('both records fold into one array, NaN where a record has not posted', lookup[date(2026, 12, 3)] == (None, 50.8) and lookup[date(2026, 12, 1)] == (30.0, 25.4) and not report['errors'], report)
-        def downNoaa(start, end):
-            raise ConnectionError('no wifi')
-        stored, report = observed.updateObservedSnowfall(date(2026, 12, 4), path, downNoaa, lambda year, month: {})
-        check('a record that cannot be reached keeps its earlier days', observed.observedLookup(stored)[date(2026, 12, 1)] == (30.0, 25.4) and len(report['errors']) == 1, report['errors'])
-
-        rolling = np.array([[date(2026, 12, 2), 0.9, 254.0, 260.0],    #measured, so the forecast is not used
-                            [date(2026, 12, 4), 0.5, 25.4, 50.8],      #nothing has measured it, 1 inch predicted
-                            [date(2026, 12, 5), 0.5, 50.8, 60.0]], dtype=object)   #the window's first day, the website counts it
-        season = observed.seasonSnowfall(rolling, date(2026, 12, 5), stored)
-        check('the season sums measured days (F6 first) and forecasts only unmeasured ones', abs(season['measuredIn'] - 3.0) < 1e-9 and abs(season['predictedIn'] - 1.0) < 1e-9
-              and abs(season['inches'] - 4.0) < 1e-9 and season['predictedDays'] == ['2026-12-04'], season)
-        check('through is the day before the window when nothing has measured past it', season['through'] == '2026-12-04' and season['measuredThrough'] == '2026-12-03', season['through'])
-        pipelineSeason = pipeline.seasonSnowpack(rolling, date(2026, 12, 5), stored)
-        check('the website snowpack uses the measured record once it reaches the season start', pipelineSeason == season)
-        check('without a measured record it falls back to the hand-entered total', pipeline.seasonSnowpack(rolling, date(2026, 12, 5), stored[1:])['measuredIn'] == pipeline.observedSeasonSnowfallIn)
-        early = observed.seasonSnowfall(rolling, date(2026, 12, 2), stored)
-        check('a measured day inside the window moves through past it, so the website never counts it twice', early['through'] == '2026-12-03', early['through'])
-
-        archive = np.empty((2, 2), dtype=object)
-        archive[0] = [date(2026, 12, 1), np.array([[date(2026, 11, 29), 0.8, 25.4, 30.0], [date(2026, 11, 30), 0.3, 50.8, 60.0], [date(2026, 12, 2), 0.9, 0.0, 1.0]], dtype=object)]
-        archive[1] = [date(2026, 12, 3), np.array([[date(2026, 12, 2), 0.7, 10.0, 12.0]], dtype=object)]   #NOAA has not measured Dec 3
-        scores = observed.scoreArchive(archive, stored)
-        check('every forecast of a NOAA-measured day is scored, nothing else', len(scores) == 3 and all(row[observed.scoreObserved] == 30.0 for row in scores), len(scores))
-        summary = observed.scoreSummary(scores)
-        overall = summary['overall']
-        #two real forecasts of 1 in and 2 in against 30 mm: misses 4.6 and 20.8 mm, chances 0.8 (right) and 0.3 (wrong)
-        check('scores match the training script: mean miss, bias and snow-or-not', overall['n'] == 2 and abs(overall['maeIn'] - round(12.7 / 25.4, 2)) < 1e-9
-              and abs(overall['biasIn'] - round(8.1 / 25.4, 2)) < 1e-9 and overall['accuracy'] == 0.5, overall)
-        check('a run made after its day began is not scored', [row['leadDays'] for row in summary['byLead']] == [1, 2])
-
-        savedDirectory = pipeline.rollingDirectory
-        pipeline.rollingDirectory = temporaryDirectory
-        savedPath = observed.observedPath
-        observed.observedPath = path
-        try:
-            outlook = pipeline.attachRecords({'model': {}}, rolling, archive, date(2026, 12, 5), 'test')
-        finally:
-            pipeline.rollingDirectory = savedDirectory
-            observed.observedPath = savedPath
-        check('the score array is saved beside the forecasts', os.path.isfile(os.path.join(temporaryDirectory, 'forecastScores(test).npy')))
-        firstDay = outlook['archive'][0]
-        check('the website archive carries what each day measured', firstDay['noaaIn'] == round(30.0 / 25.4, 2) and firstDay['f6In'] == 1.0 and outlook['archive'][1]['noaaIn'] is None, firstDay)
-        check('and the scores and how far each record has reached', outlook['scores']['overall']['n'] == 2 and outlook['observed']['noaaThrough'] == '2026-12-02' and outlook['observed']['f6Through'] == '2026-12-03')
+        legacy = np.empty((1, 2), dtype=object)
+        legacy[0, 0] = date(2026, 12, 3)
+        legacy[0, 1] = np.array([[date(2026, 12, 2), 0.7, 10.0, 12.0], [date(2026, 12, 3), 0.6, 8.0, 11.0]], dtype=object)
+        np.save(os.path.join(temporaryDirectory, 'forecastArchive(test).npy'), legacy, allow_pickle=True)
+        np.save(os.path.join(temporaryDirectory, 'rollingForecast(test).npy'), np.zeros((1, 4)), allow_pickle=True)
+        json.dump({'issued': '2026-12-03T00:05:00+00:00'}, open(os.path.join(temporaryDirectory, 'latestOutlook(test).json'), 'w'))
+        folded, carried = accuracy.foldLegacyArchive(scoreArray, temporaryDirectory, 'test')
+        dec3 = folded[accuracy.rowIndexOf(folded, date(2026, 12, 3)), 1]
+        check('an older archive\'s new run is carried over once, with its full time', carried == 1 and len(dec3) == 2 and dec3[-1][0] == '2026-12-03T00:05:00+00:00', dec3)
+        moved = accuracy.moveLegacyArrays(temporaryDirectory, 'test')
+        check('then the older files are moved into Superseded-Arrays', sorted(moved) == ['forecastArchive(test).npy', 'rollingForecast(test).npy']
+              and os.path.isfile(os.path.join(temporaryDirectory, accuracy.supersededFolder, 'forecastArchive(test).npy')) and not os.path.isfile(os.path.join(temporaryDirectory, 'forecastArchive(test).npy')))
 
     if offline:
-        print('  skip  the live pull of both records needs the internet')
+        print('  skip  the live NOAA pull needs the internet')
         return
-    stored, report = observed.updateObservedSnowfall()
-    status = observed.observedStatus(stored)
-    check('live, NOAA and the observatory both answer', not report['errors'] and status['noaaThrough'] and status['f6Through'], report['errors'] or status)
-    seasonDays = [day for day in observed.observedLookup(stored) if day >= observed.seasonStart(date.today())]
-    check('and the season is covered from July 1', min(seasonDays) == observed.seasonStart(date.today()) if seasonDays else False, f'{len(seasonDays)} days')
+    live = accuracy.loadAccuracy(os.path.join(tempfile.gettempdir(), 'never-saved.npy'))
+    report = accuracy.syncNoaa(live)
+    seasonReports = [row[0] for row in live if row[2] is not None]
+    check('live, NOAA answers and reports this season from July 1', report['error'] is None and seasonReports and seasonReports[0] == accuracy.seasonStart(accuracy.utcToday()), report)
 
 #===== 6. THE WEB SERVER =====
 def fetch(url, method = 'GET'):
@@ -322,8 +341,9 @@ def checkWebsite():
     check('it holds exactly one model hook', html.count(server.outlookMarker) == 1)
     check('the work in progress chart is not built in', 'avyChart' not in html)
     check('the served page has no test bench', all(text not in html for text in ('id="bench"', 'id="benchToggle"', 'summitStake.bench', 'syncBench')))
-    check('it starts the map from the season snowfall so far', 'START_SNOWPACK_IN = 28.2' in html and 'info.snowpack' in html)
-    check('the docs have the day dropdown, the accuracy table and the season total', all(text in html for text in ('id="recBtn"', 'role="listbox"', 'id="accRows"', 'id="seasonBox"')))
+    check('it starts the map from the season in the accuracy record', 'function seasonSoFar(' in html and 'info.record' in html)
+    check('the docs have the day dropdown with step buttons, the forecast day header, the accuracy table and the season total',
+          all(text in html for text in ('id="recBtn"', 'role="listbox"', 'id="recPrev"', 'id="recNext"', 'id="recTarget"', 'id="accRows"', 'id="seasonBox"')))
     benchPage = os.path.join(websiteDirectory, 'summit-stake-bench.html')
     check('summit-stake-bench.html exists', os.path.isfile(benchPage))
     benchHtml = open(benchPage, encoding='utf-8').read()
@@ -349,7 +369,8 @@ def checkFallback(network, metricMeans, metricDeviations, modelInfo, outlook):
             state.refresh()
             check('offline the last saved outlook is served', state.outlook is not None and len(state.outlook['days']) == len(outlook['days']))
             check('and it is marked stale for the website', bool(state.outlook and state.outlook['stale']))
-            check('saved outlooks carry the season snowpack', bool(state.outlook and state.outlook.get('snowpack', {}).get('inches', 0) >= pipeline.observedSeasonSnowfallIn), state.outlook.get('snowpack') if state.outlook else None)
+            check('saved outlooks carry the season record from July 1', bool(state.outlook and state.outlook.get('record') and state.outlook['record'][0]['date'].endswith('-07-01')))
+            check('and the front page reads the newest prediction from the array', bool(state.outlook) and all(day['expectedMm'] == original['expectedMm'] for day, original in zip(state.outlook['days'], outlook['days'])))
         finally:
             pipeline.rollingDirectory = savedDirectory
 
@@ -364,22 +385,24 @@ def checkDailySchedule(network, metricMeans, metricDeviations, modelInfo):
     runCount = [0]
     def standInForecast(*_):
         runCount[0] += 1
-        outlook = {'model': modelInfo, 'issued': datetime.now(utc).isoformat(timespec='seconds'), 'stale': False,
-                   'days': [{'date': '2026-12-15', 'total': 0.5, 'chance': 60, 'expectedMm': 12.7}]}
-        return outlook, [[date(2026, 12, 15), 0.6, 12.7, 21.0]]
+        today = accuracy.utcToday()
+        #Microseconds, since two stand-in runs can land inside one second and the array keeps one prediction per run time
+        outlook = {'model': modelInfo, 'issued': datetime.now(utc).isoformat(), 'stale': False,
+                   'days': [{'date': today.isoformat(), 'total': 0.5, 'chance': 60, 'expectedMm': 12.7}]}
+        return outlook, [[today, 0.6, 12.7, 21.0]]
     def failingForecast(*_):
         raise ConnectionError('no wifi')
     def newState():
         return server.ForecastState(network, metricMeans, metricDeviations, modelInfo, 6.0, server.dailyRunHourUtc, False)
     pullCount = [0]
-    def standInPull(*_, **__):
+    def standInPull(start, end):
         pullCount[0] += 1
-        return observed.loadObservedSnowfall(), {'errors': []}
-    savedRunForecast, savedDirectory, savedClock, savedPull = pipeline.runForecast, pipeline.rollingDirectory, server.clockCheckSeconds, observed.updateObservedSnowfall
+        return {}
+    savedRunForecast, savedDirectory, savedClock, savedPull = pipeline.runForecast, pipeline.rollingDirectory, server.clockCheckSeconds, accuracy.pullNoaaSnowfall
     with tempfile.TemporaryDirectory() as temporaryDirectory:
         pipeline.rollingDirectory = temporaryDirectory
         pipeline.runForecast = standInForecast
-        observed.updateObservedSnowfall = standInPull
+        accuracy.pullNoaaSnowfall = standInPull
         try:
             state = newState()
             state.startUp()
@@ -389,10 +412,14 @@ def checkDailySchedule(network, metricMeans, metricDeviations, modelInfo):
             restarted = newState()
             restarted.startUp()
             check('a restart on the same forecast day serves the saved run, no second run', runCount[0] == 1 and restarted.outlook['issued'] == state.outlook['issued'] and restarted.outlook['stale'] is False)
-            check('but it still pulls the measured records, as every run does', pullCount[0] == 2, pullCount[0])
+            check('but it still asks NOAA for the dates waiting on a report', pullCount[0] == 2, pullCount[0])
+            sameRun = np.load(pipeline.accuracyPath(modelInfo['label']), allow_pickle=True)
+            check('and the restart added no second prediction', len(sameRun[accuracy.rowIndexOf(sameRun, accuracy.utcToday()), 1]) == 1)
             check('and it waits for the same next run', restarted.nextRun == state.nextRun)
             restarted.startUp(runNow = True)
             check('--run_now forces a fresh run', runCount[0] == 2)
+            forced = np.load(pipeline.accuracyPath(modelInfo['label']), allow_pickle=True)
+            check('which is appended beside the first, not written over it', len(forced[accuracy.rowIndexOf(forced, accuracy.utcToday()), 1]) == 2)
             #A saved outlook from before the last run time means that day's run was missed, so starting up catches up
             latestPath = os.path.join(temporaryDirectory, f'latestOutlook({modelInfo["label"]}).json')
             olderOutlook = json.load(open(latestPath))
@@ -424,7 +451,7 @@ def checkDailySchedule(network, metricMeans, metricDeviations, modelInfo):
             check('then waits for the next day', state.nextRun == server.lastScheduledRun(datetime.now(utc), server.dailyRunHourUtc) + timedelta(days=1), state.nextRun.isoformat())
         finally:
             pipeline.runForecast, pipeline.rollingDirectory, server.clockCheckSeconds = savedRunForecast, savedDirectory, savedClock
-            observed.updateObservedSnowfall = savedPull
+            accuracy.pullNoaaSnowfall = savedPull
 
 #===== WIRING EVERYTHING TOGETHER =====
 def main():
@@ -436,33 +463,26 @@ def main():
     savedDirectory = pipeline.rollingDirectory
     temporaryDirectory = tempfile.mkdtemp()
     pipeline.rollingDirectory = temporaryDirectory
-    #The measured snowfall too: the checks read and write a copy, the real array is never touched
-    savedObservedPath = observed.observedPath
-    observed.observedPath = os.path.join(temporaryDirectory, os.path.basename(savedObservedPath))
-    if os.path.isfile(savedObservedPath):
-        shutil.copy(savedObservedPath, observed.observedPath)
     try:
         network, metricMeans, metricDeviations, modelInfo, checkpointPath = checkCheckpoint(inputs.model_file)
         checkDefinition(checkpointPath)
         checkMetricMath()
-        checkRollingArray()
-        checkSeasonSnowpack()
-        checkObservedRecords(inputs.offline)
+        checkAccuracyArray()
+        checkNoaaSeasonScores(inputs.offline)
         outlook = None
         if not inputs.offline:
             outlook, _ = checkLiveForecast(network, metricMeans, metricDeviations, modelInfo)
         else:
-            #Offline, serve whatever this model last saved in the real folder
-            latest = os.path.join(savedDirectory, f'latestOutlook({modelInfo["label"]}).json')
-            if os.path.isfile(latest):
-                shutil.copy(latest, temporaryDirectory)
+            #Offline, serve a copy of whatever this model last saved in the real folder
+            for name in (f'latestOutlook({modelInfo["label"]}).json', f'snowfallAccuracy({modelInfo["label"]}).npy'):
+                if os.path.isfile(os.path.join(savedDirectory, name)):
+                    shutil.copy(os.path.join(savedDirectory, name), temporaryDirectory)
         checkServer(network, metricMeans, metricDeviations, modelInfo, inputs.offline)
         checkWebsite()
         checkFallback(network, metricMeans, metricDeviations, modelInfo, outlook)
         checkDailySchedule(network, metricMeans, metricDeviations, modelInfo)
     finally:
         pipeline.rollingDirectory = savedDirectory
-        observed.observedPath = savedObservedPath
         shutil.rmtree(temporaryDirectory, ignore_errors=True)
     failed = [name for name, passed in results if not passed]
     print(f'\n**** {len(results) - len(failed)} of {len(results)} checks passed ****')

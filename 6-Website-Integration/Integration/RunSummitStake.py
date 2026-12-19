@@ -33,14 +33,13 @@ import subprocess
 from datetime import datetime, timezone, timedelta
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import LiveForecastPipeline as pipeline
-import ObservedSnowfall as observed
 
 #===== OUTLINE =====
 #Load the chosen checkpoint once, run the live forecast, then serve two things and nothing else:
 #   /              the website, with the latest outlook written into it so the page opens on the model's numbers
 #   /api/outlook   the same outlook as json, which the open page re-reads to pick up the daily run
 #   /api/status    which model is running, when it last forecast, and the last error if Open Meteo failed
-#Each run, and each restart, first pulls the snow that actually fell (NOAA and the observatory's F6 form) so the season total and the docs page's scores use measured days
+#Each run appends its predictions to the snowfall accuracy array and then asks NOAA for every date still waiting on its report; a restart asks NOAA too
 #A background thread re-runs the forecast once a day; if Open Meteo cannot be reached the last saved outlook is served, marked stale, and the run is retried every 30 minutes until it works
 
 #===== DEFINE FILE PATHS =====
@@ -61,13 +60,6 @@ def lastScheduledRun(now, runHourUtc):
     scheduledRun = now.replace(hour=runHourUtc, minute=0, second=0, microsecond=0)
     return scheduledRun if scheduledRun <= now else scheduledRun - timedelta(days=1)
 
-#When a saved outlook was issued, so a restart can tell whether this day's run already happened
-def issuedTime(outlook):
-    try:
-        return datetime.fromisoformat(outlook['issued'])
-    except (KeyError, TypeError, ValueError):
-        return None
-
 #Run times are kept in UTC; print them in this computer's own time
 def localTime(moment):
     return moment.astimezone().strftime('%a %b %d, %I:%M %p').replace(' 0', ' ')
@@ -85,7 +77,6 @@ class ForecastState:
         #A short cache: it only spares Open Meteo repeat calls inside one run, every daily run fetches fresh weather
         self.openmeteo = pipeline.buildOpenMeteoClient(expireSeconds = 600)
         self.outlook = None
-        self.observedReport = None #What the last pull of the measured records reached, and any record that could not be reached
         self.lastError = None
         self.lastRun = None
         self.nextRun = None
@@ -94,20 +85,9 @@ class ForecastState:
         self.pageLock = threading.Lock()
         self.pageCache = (None, None, None) #(page modified time, outlook issued time, served bytes)
 
-    #Pull the measured snowfall records. A record that cannot be reached never stops the forecast, its earlier days stay on disk
-    def updateObservations(self):
-        if self.offline:
-            return
-        try:
-            self.observedReport = observed.updateObservedSnowfall()[1]
-        except Exception as error:
-            self.observedReport = {'errors': [f'{type(error).__name__}: {error}']}
-            print(f'Measured snowfall could not be updated, {self.observedReport["errors"][0]}')
-
     #One forecast run; a failure keeps the previous outlook and records why
     def refresh(self):
         with self.runLock:
-            self.updateObservations()
             if self.offline:
                 self.outlook = self.outlook or pipeline.loadLatestOutlook(self.modelInfo['label'])
                 self.lastError = None if self.outlook else 'offline and no saved outlook for this model yet'
@@ -115,6 +95,7 @@ class ForecastState:
             try:
                 outlook, windowPredictions = pipeline.runForecast(self.network, self.metricMeans, self.metricDeviations,
                                                                   self.modelInfo, self.openmeteo, self.warnDeviations)
+                #Saving appends the predictions to the accuracy array, then asks NOAA, so the NOAA call follows the Open Meteo call
                 pipeline.saveForecast(outlook, windowPredictions)
                 self.outlook = outlook
                 self.lastError = None
@@ -122,7 +103,7 @@ class ForecastState:
                 self.lastError = f'{type(error).__name__}: {error}'
                 print(f'\nForecast run failed, {self.lastError}')
                 if self.outlook is None:
-                    self.outlook = pipeline.loadLatestOutlook(self.modelInfo['label'])
+                    self.outlook = pipeline.loadLatestOutlook(self.modelInfo['label'], syncNoaa = True)
                     if self.outlook:
                         print(f'  serving the last saved outlook from {self.outlook["issued"]}, marked stale')
                 elif not self.outlook.get('stale'):
@@ -141,13 +122,10 @@ class ForecastState:
 
     #On start, serve this day's run if it already happened so a restart never adds a second run in one day; otherwise run now to catch up
     def startUp(self, runNow = False):
-        savedOutlook = None if (runNow or self.offline) else pipeline.loadLatestOutlook(self.modelInfo['label'])
-        savedIssued = issuedTime(savedOutlook) if savedOutlook else None
+        savedIssued = None if (runNow or self.offline) else pipeline.latestIssued(self.modelInfo['label'])
         if savedIssued and savedIssued >= lastScheduledRun(datetime.now(timezone.utc), self.runHourUtc):
-            #No new forecast, but days may have been measured since it was saved, so pull them and recount before serving
-            self.updateObservations()
-            savedOutlook = pipeline.loadLatestOutlook(self.modelInfo['label'])
-            self.outlook = dict(savedOutlook, stale = False)
+            #No new forecast, but NOAA may have posted dates since it was saved, so ask before serving
+            self.outlook = dict(pipeline.loadLatestOutlook(self.modelInfo['label'], syncNoaa = True), stale = False)
             self.lastRun = savedIssued
             self.lastError = None
             self.scheduleNextRun()
@@ -185,7 +163,7 @@ class ForecastState:
             'dailyRunUtc': f'{self.runHourUtc:02d}:00',
             'nextRun': self.nextRun.isoformat(timespec='seconds') if self.nextRun else None,
             'offline': self.offline,
-            'observed': dict(self.outlook.get('observed') or {}, errors = (self.observedReport or {}).get('errors', [])) if self.outlook else None,
+            'noaa': self.outlook.get('noaa') if self.outlook else None,
             'runningSince': self.startedAt.isoformat(timespec='seconds'),
         }
 

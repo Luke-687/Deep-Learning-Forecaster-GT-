@@ -1,2 +1,15 @@
 .DS_Store
 
+# Secrets: the NOAA token lives in .env, never in source
+.env
+
+# Python bytecode caches, regenerated on every import
+__pycache__/
+*.pyc
+
+# Open-Meteo HTTP response cache, not source
+*.cache.sqlite
+.cache.sqlite
+
+# Downloaded CDS NetCDF data, not source
+3-Define-Data-Pipeline/ERA5-Model/CDS-NCDF-Storage/

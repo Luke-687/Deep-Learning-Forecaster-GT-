@@ -1,0 +1,4 @@
+# The website as files, rebuilt by PublishSummitStake.py on every run
+Published-Site/
+__pycache__/
+.cache.sqlite

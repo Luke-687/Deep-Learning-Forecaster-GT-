@@ -1,0 +1,151 @@
+{
+ "model": {
+  "file": "snowNetwork(64x32-d20-f7-v2).pt",
+  "label": "64x32-d20-f7-v2",
+  "architecture": "56-64-32",
+  "dropout": 0.2,
+  "fitYears": [
+   2016,
+   2022
+  ],
+  "validationYears": [
+   2023,
+   2024
+  ],
+  "testYears": [
+   2025,
+   2026
+  ],
+  "fitValidationSplit": "7-2",
+  "bestEpoch": 67,
+  "testMaeMm": 10.16,
+  "brierSkillScore": 0.695,
+  "accuracy": 0.908
+ },
+ "issued": "2026-12-22T00:00:08+00:00",
+ "source": "Open-Meteo",
+ "gridPoint": {
+  "lat": 44.5,
+  "lon": -71.5,
+  "elevationM": 1908
+ },
+ "sanity": {
+  "worstDeviation": 3.71,
+  "warnThreshold": 6.0,
+  "suspectFeatures": []
+ },
+ "days": [
+  {
+   "date": "2026-12-21",
+   "total": 3.68,
+   "chance": 99,
+   "expectedMm": 93.54,
+   "amountIfSnowingMm": 94.65,
+   "likelihood": 0.9882,
+   "predictedAt": "2026-12-22T00:00:08+00:00",
+   "windMph": 29,
+   "windDir": 281,
+   "hiF": 15,
+   "loF": 3,
+   "rainIn": 0.0
+  },
+  {
+   "date": "2026-12-22",
+   "total": 0.34,
+   "chance": 62,
+   "expectedMm": 8.54,
+   "amountIfSnowingMm": 13.8,
+   "likelihood": 0.619,
+   "predictedAt": "2026-12-22T00:00:08+00:00",
+   "windMph": 35,
+   "windDir": 311,
+   "hiF": 10,
+   "loF": 0,
+   "rainIn": 0.0
+  },
+  {
+   "date": "2026-12-23",
+   "total": 0.06,
+   "chance": 33,
+   "expectedMm": 1.44,
+   "amountIfSnowingMm": 4.34,
+   "likelihood": 0.3315,
+   "predictedAt": "2026-12-22T00:00:08+00:00",
+   "windMph": 34,
+   "windDir": 250,
+   "hiF": 20,
+   "loF": -3,
+   "rainIn": 0.0
+  },
+  {
+   "date": "2026-12-24",
+   "total": 0.16,
+   "chance": 35,
+   "expectedMm": 4.09,
+   "amountIfSnowingMm": 11.82,
+   "likelihood": 0.3462,
+   "predictedAt": "2026-12-22T00:00:08+00:00",
+   "windMph": 58,
+   "windDir": 194,
+   "hiF": 39,
+   "loF": 18,
+   "rainIn": 0.57
+  },
+  {
+   "date": "2026-12-25",
+   "total": 0.99,
+   "chance": 96,
+   "expectedMm": 25.15,
+   "amountIfSnowingMm": 26.21,
+   "likelihood": 0.9596,
+   "predictedAt": "2026-12-22T00:00:08+00:00",
+   "windMph": 47,
+   "windDir": 230,
+   "hiF": 41,
+   "loF": 12,
+   "rainIn": 0.16
+  },
+  {
+   "date": "2026-12-26",
+   "total": 0.2,
+   "chance": 65,
+   "expectedMm": 5.13,
+   "amountIfSnowingMm": 7.87,
+   "likelihood": 0.6516,
+   "predictedAt": "2026-12-22T00:00:08+00:00",
+   "windMph": 46,
+   "windDir": 281,
+   "hiF": 12,
+   "loF": 7,
+   "rainIn": 0.0
+  },
+  {
+   "date": "2026-12-27",
+   "total": 0.89,
+   "chance": 92,
+   "expectedMm": 22.61,
+   "amountIfSnowingMm": 24.48,
+   "likelihood": 0.9237,
+   "predictedAt": "2026-12-22T00:00:08+00:00",
+   "windMph": 30,
+   "windDir": 238,
+   "hiF": 18,
+   "loF": 3,
+   "rainIn": 0.0
+  },
+  {
+   "date": "2026-12-28",
+   "total": 22.77,
+   "chance": 100,
+   "expectedMm": 578.4,
+   "amountIfSnowingMm": 579.56,
+   "likelihood": 0.998,
+   "predictedAt": "2026-12-22T00:00:08+00:00",
+   "windMph": 34,
+   "windDir": 36,
+   "hiF": 12,
+   "loF": 8,
+   "rainIn": 0.0
+  }
+ ]
+}

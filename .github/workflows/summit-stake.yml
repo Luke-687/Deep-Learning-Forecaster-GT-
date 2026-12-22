@@ -34,7 +34,7 @@ jobs:
     timeout-minutes: 20
     environment:
       name: github-pages
-      url: ${{ steps.publish.outputs.page_url }}
+      url: ${{ steps.publish.outputs.page_url || steps.publish_again.outputs.page_url }}
     defaults:
       run:
         working-directory: 7-Live-Hosting/Integration
@@ -74,6 +74,17 @@ jobs:
 
       - name: Publish
         id: publish
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+
+      # GitHub sometimes cannot find the site it was handed a second earlier, so wait and try once more before failing
+      - name: Wait before the second try
+        if: steps.publish.outcome == 'failure'
+        run: sleep 30
+
+      - name: Publish, second try
+        id: publish_again
+        if: steps.publish.outcome == 'failure'
         uses: actions/deploy-pages@v5
 
       # The site is already up with the last forecast, marked OLD FORECAST. Failing here is what makes GitHub send an email

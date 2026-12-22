@@ -49,8 +49,6 @@ const AVY_ROUTES = [
   { name: 'CENTER BOWL', aspect: 80, slope: 40, steep: 46, ft: [4860, 5240], at: [44.2612, -71.2998], tag: [11, 0] },
   { name: 'RIGHT GULLY', aspect: 158, slope: 42, steep: 47, ft: [4490, 4940], at: [44.2632, -71.2968], tag: [7, 10] },
 ];
-// Until the DEM has loaded: the ravine's steep cells as their aspects (10° bins), all at 40°.
-const RAVINE_FALLBACK = [5, 15, 25, 35, 45, 55, 65, 75, 85, 95, 105, 115, 125, 135, 145, 155, 165, 175, 185, 195, 355].map(aspect => ({ aspect, slope: 40 }));
 const COMPASS16 = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 const compass = deg => COMPASS16[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16];
 // how squarely a slope faces downwind: 1 dead lee, 0 side-on or windward

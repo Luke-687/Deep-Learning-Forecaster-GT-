@@ -50,6 +50,7 @@
       <div class="bug-sub"><span id="statusChip">FINAL</span><span id="heroDate">SAT NOV 28</span><span>WIND LOAD <b id="tuckFactor">x1.34</b></span><span class="test" id="hLink">TEST DATA</span></div>
     </div>
 
+    <p class="copyright">© 2026 LUKE O'CALLAGHAN <i aria-hidden="true">·</i> <span>BUILD /*__BUILD__*/</span></p>
     <a class="px-btn ghost docbtn" href="#/docs"><span class="ico" data-icon="gem" aria-hidden="true"></span>INSTRUCTION BOOKLET</a>
 
     <button class="px-btn red replay" id="replay" aria-label="Replay the snowfall"><span class="ico" data-icon="replay" aria-hidden="true"></span>REPLAY</button>
@@ -61,30 +62,30 @@
   <div class="pagewrap">
     <div class="pagehead">
       <div class="stagecard"><span class="stg"><span data-pixel="square" aria-hidden="true"></span>STAGE 2</span><h1>THE MOUNTAIN</h1></div>
-      <div class="dialog px-panel cream"><p>A live 3D model of the Presidential Range on real USGS terrain. On a snowy day it snows here all day: the storm starts on the summit cone and works its way down. Nothing melts, so every earlier day's snow is still on the ground.</p><span class="more blink" aria-hidden="true"><span class="ico" data-icon="down" aria-hidden="true"></span></span></div>
+      <div class="dialog px-panel cream"><p>Mount Washington and the northern Presidentials, built from USGS elevation data. This map shows the snow through today: the season so far, with today's forecast falling on top, starting up on the cone. The rest of the week is on Home.</p><span class="more blink" aria-hidden="true"><span class="ico" data-icon="down" aria-hidden="true"></span></span></div>
     </div>
     <div class="screen px-panel">
       <div id="viewer">
         <canvas id="view" class="pixel" tabindex="0" aria-label="3D model of Mount Washington. Drag to orbit, right-drag to pan, scroll to zoom."></canvas>
         <div id="labels"></div>
         <div id="meter" class="px-panel" aria-label="Snow meter">
+          <div class="mday"><span>SNOW THROUGH</span><b id="mDate">TODAY</b></div>
           <div id="meterReadout">
-            <div class="rd"><span class="k">TOTAL SNOW</span><div class="v"><span class="big" id="totalIn">0.0</span><span class="unit">IN</span></div><div class="cm" id="totalCm">0.0 CM</div></div>
+            <div class="rd"><span class="k">SEASON SO FAR</span><div class="v"><span class="big" id="totalIn">0.0</span><span class="unit">IN</span></div><div class="cm" id="totalCm">0.0 CM</div></div>
             <div class="rd today"><span class="k">TODAY</span><div class="v"><span class="big" id="todayIn">+0.0</span><span class="unit">IN</span></div><div class="cm" id="todayOf">OF 0.0 IN DUE</div></div>
           </div>
           <div id="gauge"><div id="tube"><div id="fillQueued"></div><div id="fill"></div><div id="fillBase"></div></div><div id="ticks"></div></div>
-          <div class="gkey" aria-hidden="true"><span><i class="kb"></i>OLD</span><span><i class="kt"></i>TODAY</span></div>
+          <div class="gkey" aria-hidden="true"><span><i class="kb"></i>BEFORE</span><span><i class="kt"></i>TODAY</span></div>
           <div id="meterStats">
             <div class="mstat"><span>TIME</span><span id="mClock">12:00</span></div>
-            <div class="mstat"><span>RATE</span><span id="rateNow">0.0/MIN</span></div>
             <div class="mstat"><span>TO COME</span><span id="queuedTotal">0.00</span></div>
             <div class="mstat"><span>TUC TOTAL</span><span id="mTuck">0.00</span></div>
           </div>
         </div>
         <button class="px-btn ghost" id="mReset" aria-label="Reset the view" title="Reset the view" hidden><span class="ico" data-icon="reset" aria-hidden="true"></span></button>
-        <div id="loading"><div class="blink">LOADING THE PRESIDENTIAL RANGE</div><div id="loadHelp" style="display:none;max-width:420px">Still loading. The 3D view needs an internet connection to fetch three.js from cdn.jsdelivr.net, and a browser with WebGL 2.</div></div>
+        <div id="loading"><div class="blink" id="loadSay">LOADING THE PRESIDENTIAL RANGE</div><div id="loadHelp" hidden>The 3D view needs an internet connection to fetch three.js from cdn.jsdelivr.net, and a browser with WebGL 2. The rest of the site works without it.</div><button class="px-btn" id="loadRetry" hidden>TRY AGAIN</button></div>
       </div>
-      <div class="caption"><b>MT. WASHINGTON, N.H.</b><span>16 x 16 km, seen from the east</span><span>The sun sits where it is over the summit right now</span><span>Drag to orbit, scroll to zoom, hover for depth</span></div>
+      <div class="caption"><b>MT. WASHINGTON, N.H.</b><span>Snow through today</span><span>16 × 16 km, looking west</span><span>Sun in its real spot</span><span>Drag to spin · scroll to zoom · hover for depth</span></div>
     </div>
   </div>
 </section>
@@ -94,7 +95,7 @@
   <div class="pagewrap">
     <div class="pagehead">
       <div class="stagecard"><span class="stg"><span data-pixel="diamond" aria-hidden="true"></span>STAGE 3</span><h1>SLABS</h1></div>
-      <div class="dialog px-panel cream"><p>EXPERIMENTAL: this is not an avalanche forecast. It projects the two slab problems the weather builds in Tuckerman Ravine, wind slab and storm slab, for each of the next 7 days from the snowfall forecast and the wind. Read the Mount Washington Avalanche Center before you go.</p><span class="more blink" aria-hidden="true"><span class="ico" data-icon="down" aria-hidden="true"></span></span></div>
+      <div class="dialog px-panel cream"><p>EXPERIMENTAL. Not an avalanche forecast. It guesses at wind slab and storm slab in Tuckerman from the snow and wind forecast, a week out. Read the Mount Washington Avalanche Center before you go up.</p><span class="more blink" aria-hidden="true"><span class="ico" data-icon="down" aria-hidden="true"></span></span></div>
     </div>
 
     <div class="avy-days" id="aDays" role="group" aria-label="Projected slab risk for each of the next 7 days"></div>
@@ -120,7 +121,7 @@
     </article>
 
     <div class="avy-terrain px-panel">
-      <div class="at-head"><h3>WHERE IT LOADS</h3><span>Every slope over 30° in the ravine, rated for its own aspect and steepness</span></div>
+      <div class="at-head"><h3>WHERE IT LOADS</h3><span>Slopes over 30°, each rated for the way it faces and how steep it is</span></div>
       <div class="at-map"><canvas id="avyMap" role="img"></canvas></div>
       <div class="at-key" id="aKey"></div>
       <ol class="avy-routes" id="aRoutes" aria-label="The four major ski routes"></ol>
@@ -131,7 +132,7 @@
     <div class="warn">
       <span class="ico" data-icon="warn" aria-hidden="true"></span>
       <div><h2>THIS IS NOT AN AVALANCHE FORECAST</h2>
-        <p>It projects two problems, wind slab and storm slab, from forecast snow and wind. Ratings for Tuckerman come from the <a href="https://www.mountwashingtonavalanchecenter.org/" target="_blank" rel="noopener">Mount Washington Avalanche Center</a>, who look at the snow itself. Read their forecast and the <a href="https://www.mountwashington.org/" target="_blank" rel="noopener">Mount Washington Observatory</a>'s Higher Summits Forecast before entering the ravine, and carry a beacon, shovel and probe.</p></div>
+        <p>This page never sees the actual snowpack, only forecast snow and wind. The real rating for Tuckerman comes from the <a href="https://www.mountwashingtonavalanchecenter.org/" target="_blank" rel="noopener">Mount Washington Avalanche Center</a>, who dig in it. Read theirs and the <a href="https://www.mountwashington.org/" target="_blank" rel="noopener">Observatory</a>'s Higher Summits Forecast before you head up, and carry a beacon, shovel and probe.</p></div>
     </div>
   </div>
 </section>
@@ -141,7 +142,7 @@
   <div class="pagewrap">
     <div class="pagehead">
       <div class="stagecard"><span class="stg"><span data-pixel="ddiamond" aria-hidden="true"></span>STAGE 4</span><h1>THE BOOKLET</h1></div>
-      <div class="dialog px-panel cream"><p>Everything about the model will live here: the data, the network, how it was trained and tested, and a free demo of an earlier version you can run yourself. For now the pages are blank.</p><span class="more blink" aria-hidden="true"><span class="ico" data-icon="down" aria-hidden="true"></span></span></div>
+      <div class="dialog px-panel cream"><p>The manual is still being written. The scorecard further down is live, though. It updates every night after the 7 PM run.</p><span class="more blink" aria-hidden="true"><span class="ico" data-icon="down" aria-hidden="true"></span></span></div>
     </div>
     <div class="docs">
       <div class="manual" aria-hidden="true">
@@ -152,7 +153,7 @@
       </div>
       <div class="toc px-panel cream">
         <h2>CONTENTS</h2>
-        <p>Chapters will appear here as they're written.</p>
+        <p>Still writing these.</p>
         <ol>
           <li><div class="line"><b>WHAT THE MODEL PREDICTS</b><i></i><em>SOON</em></div><span>Daily new snowfall at the summit, and what a projection means.</span></li>
           <li><div class="line"><b>THE DATA</b><i></i><em>SOON</em></div><span>Archived JMA forecast fields and the summit's daily station record.</span></li>
@@ -166,7 +167,7 @@
     <!--<LINKED>-->
     <div class="drift px-panel cream">
       <h2>FORECAST VS. WHAT FELL</h2>
-      <p>Pick a day to see every forecast the model made for it, in the order they were made: how many days ahead each run was, when it ran, and what it predicted. Once NOAA reports what fell, every forecast is set beside it. Forecast days are UTC days, 7 PM to 7 PM Eastern, so each evening's 7 PM run is made just as the next day begins.</p>
+      <p>Pick a day. Each run's forecast for it is listed oldest first, with NOAA's measurement at the bottom once it's in. Days go 7 PM to 7 PM Eastern because the model works in UTC.</p>
       <div class="drift-pick">
         <span class="lbl" id="recLbl">FORECAST DAY</span>
         <button type="button" class="dd-step" id="recPrev" aria-label="Earlier day"><span class="tri l" aria-hidden="true"></span></button>
@@ -183,7 +184,7 @@
     <div class="rec-grid">
       <div class="drift px-panel cream">
         <h2>HOW ACCURATE IT HAS BEEN</h2>
-        <p>Every forecast whose day NOAA has reported, scored the way the network was tested: how far off the amount was, and whether it called snow or no snow right.</p>
+        <p>Scored the same way as the test set: how many inches off, and whether it got snow vs. no snow right.</p>
         <div class="acc-stats" id="accStats"></div>
         <table class="acc-table" id="accTable" hidden>
           <thead><tr><th scope="col">LEAD</th><th scope="col" class="o-hide">SCORED</th><th scope="col">MISS (IN)</th><th scope="col">BIAS</th><th scope="col">RIGHT</th></tr></thead>
@@ -193,15 +194,75 @@
       </div>
       <div class="drift px-panel cream">
         <h2>SEASON SNOWFALL</h2>
-        <p>The summit's snow since July 1, the number the mountain map starts from: NOAA's report for every day it has posted, and the model's newest forecast for the few days NOAA hasn't reached yet.</p>
+        <p>Summit snow since July 1. NOAA's numbers where they're in, the model's latest forecast where they aren't. The mountain map starts from this total.</p>
         <div id="seasonBox"></div>
       </div>
     </div>
     <!--</LINKED>-->
+    <!-- patch notes: newest first. + added, * changed, - removed, ! fixed -->
+    <div class="patch px-panel cream" id="patch">
+      <h2>PATCH NOTES</h2>
+      <ol>
+        <li><time datetime="2026-12-22">12.22.26</time><ul>
+          <li class="add">Changing pages now takes a snowplow</li>
+          <li class="chg">The mountain map only shows today. The rest of the week is on Home</li>
+          <li class="chg">Half the download, and it goes easier on your battery</li>
+          <li class="fix">A page left open picks up new NOAA reports, and turns over at midnight</li>
+          <li class="fix">Tapping through tabs fast could leave you on the wrong one</li></ul></li>
+        <li><time datetime="2026-12-21">12.21.26</time><ul>
+          <li class="add">Pixel wipe between pages</li>
+          <li class="add">Credits, these notes, and an icon for your iPhone home screen</li>
+          <li class="add">A page for links that go nowhere</li>
+          <li class="chg">Shorter writing everywhere</li></ul></li>
+        <li><time datetime="2026-12-19">12.19.26</time><ul>
+          <li class="chg">One record for the whole season: every run's forecast for a day, plus NOAA's number</li>
+          <li class="add">Forecast vs. what fell lists every run in order, and the days a run was missed</li></ul></li>
+        <li><time datetime="2026-12-18">12.18.26</time><ul>
+          <li class="chg">New model, trained on the same JMA forecasts it reads live</li>
+          <li class="chg">Outlook is 7 days now</li>
+          <li class="add">Every forecast is saved and scored against NOAA</li></ul></li>
+        <li><time datetime="2026-12-15">12.15.26</time><ul>
+          <li class="add">The neural network runs the site. New forecast every night at 7 PM</li>
+          <li class="add">Slabs page for Tuckerman</li></ul></li>
+        <li><time datetime="2026-12-01">12.01.26</time><ul>
+          <li class="add">The mountain shows total snow and today's snow</li></ul></li>
+        <li><time datetime="2026-11-28">11.28.26</time><ul>
+          <li class="add">First retro build: the two stakes, the 3D mountain, the booklet</li></ul></li>
+      </ol>
+    </div>
   </div>
 </section>
 
+<!-- ============================================================ any address that isn't a page -->
+<section id="page-lost" class="page" aria-label="Trail closed" hidden>
+  <div class="pagewrap lost">
+    <div class="closed-sign" aria-hidden="true"><span class="rope"></span><b>TRAIL CLOSED</b><span class="rope"></span></div>
+    <p>Nothing up this way. The address <code id="lostWhere"></code> isn't one of the trails.</p>
+    <div class="continue"><span>CONTINUE?</span><b id="lostCount">9</b></div>
+    <a class="px-btn" href="#/home" id="lostYes">YES</a>
+  </div>
+</section>
+
+<!-- ============================================================ credits: every page but home -->
+<footer class="credits" id="credits">
+  <div class="staff">
+    <h2>STAFF</h2>
+    <dl>
+      <dt>MADE BY</dt><dd>Luke O'Callaghan</dd>
+      <dt>FORECAST INPUT</dt><dd><a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>, JMA model</dd>
+      <dt>SNOW RECORD</dt><dd><a href="https://www.ncei.noaa.gov/products/land-based-station/global-historical-climatology-network-daily" target="_blank" rel="noopener">NOAA GHCN-Daily</a>, summit station USW00014755</dd>
+      <dt>TERRAIN</dt><dd><a href="https://www.usgs.gov/3d-elevation-program" target="_blank" rel="noopener">USGS 3DEP</a> elevation, via AWS Terrain Tiles</dd>
+      <dt>TYPE</dt><dd>Jersey 10, VT323, Silkscreen</dd>
+    </dl>
+  </div>
+  <div class="runlog">
+    <!--<LINKED>--><p id="runLine"></p><!--</LINKED>-->
+    <p>BUILD <span>/*__BUILD__*/</span> · <a href="#/docs" data-to="patch">PATCH NOTES</a></p>
+    <p class="fine">A forecast, not a promise. Snow does what it wants up there.</p>
+  </div>
+</footer>
 </main>
+
 
 <!--<BENCH>-->
 <!-- ============================================================ TEST BENCH: options menu -->
@@ -209,7 +270,7 @@
   <div class="bench-head px-panel">
     <h2>TEST BENCH</h2>
     <button class="px-btn ghost bench-close" id="benchClose" aria-label="Close the test bench"><span class="ico" data-icon="close" aria-hidden="true"></span></button>
-    <p id="bIntro">Type in 7 days of snow by hand. Pick a day to edit it. Every page shows the day you pick: both stakes and the 3D mountain.</p>
+    <p id="bIntro">Type in 7 days of snow by hand. Pick a day to edit it. Home and Slabs show the day you pick. The 3D mountain always shows today.</p>
     <span class="test" id="bLink">NO MODEL LINKED</span>
   </div>
 

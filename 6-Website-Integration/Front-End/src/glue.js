@@ -1,21 +1,37 @@
 // =====================================================================
-// Mountain page: drive the 3D model from the shared day clock
-// (window.SummitStake). The mountain never keeps its own copy of the day:
-// the snowpack is rebuilt from the outlook whenever the clock moves, so
-// switching days works both ways. Nothing melts: the map carries every
-// earlier day's snow (SS.base), and the day in view falls on top of it.
+// Mountain page: today only. Home is where the week lives; this map always
+// shows the current day (SS.days[0]), whichever day Home has picked. The snow
+// on the ground is the season so far (SS.startSnowpack: NOAA's reports where
+// they have posted, the model's newest forecast for the days NOAA still lags
+// on), and today's forecast falls on top of it. Nothing melts.
 // =====================================================================
 const SS = window.SummitStake;
 const $ = id => document.getElementById(id);
 const viewer = $('viewer');
 const pad2 = n => String(n).padStart(2, '0');
-const fmtClock = t => { if (t >= 24) return '24:00'; const m = Math.floor(t * 60 + 1e-6); return pad2(Math.floor(m / 60)) + ':' + pad2(m % 60); };
+const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// today's snowfall, kept apart from Home's day clock so picking another day on Home never changes the map
+const today = () => SS.days[0];
+const DAY = { level: 0, playing: false };
+function replayToday() {                               // the snow falls again each time the map is opened
+  const t = today().total;
+  DAY.playing = !REDUCED_MOTION && t > 0; DAY.level = DAY.playing ? 0 : t;
+}
+function stepToday(dt) {
+  const t = today().total;
+  if (!DAY.playing) { DAY.level = t; return; }         // an outlook refresh shows the new total straight away
+  DAY.level = Math.min(t, DAY.level + dt * SS.RATE_IN_PER_MIN / 60);
+  if (DAY.level >= t) DAY.playing = false;
+}
+const shown = {};                                      // what each readout says now, so a frame that changes nothing touches nothing
+const put = (id, text) => { if (shown[id] !== text) { shown[id] = text; $(id).textContent = text; } };
+const putVar = (id, name, v) => { if (shown[id] !== v) { shown[id] = v; $(id).style.setProperty(name, v); } };
 
-// ---------- snowpack: every earlier day, then the day in view on top ----------
-// Each storm reaches the summit cone first and spreads down to the valley floor while its first
-// couple of inches fall. Nothing melts, so the snowpack is the boot-up snow plus every earlier day laid
-// down the same way; the day in view is rebuilt from 0 → level on top of it, so replay and skip both work.
-function frontAt(l, total = SS.total) {
+// ---------- snowpack: the season so far, then today on top ----------
+// The season's snow already covers the whole range. Today's storm reaches the summit cone first and
+// spreads down to the valley floor while its first couple of inches fall; it is rebuilt from 0 → level
+// on top of the season's snow, so a replay starts clean.
+function frontAt(l, total = today().total) {
   const Lf = Math.max(0.6, Math.min(2.5, total * 0.4));
   return E_MAX - (E_MAX - E_MIN + 300) * Math.pow(Math.min(l / Lf, 1), 0.85);
 }
@@ -24,25 +40,24 @@ function fall(total, l = total) {                      // deltas telescope to ex
   for (let k = 0; k < STEPS; k++) { const l0 = l * k / STEPS, l1 = l * (k + 1) / STEPS; if (l1 > l0) deposit(l1 - l0, frontAt((l0 + l1) / 2, total)); }
 }
 const baseBands = new Float32Array(NB);
-function baseDepthAt(e) {                              // the snowpack before today, same lookup as bandDepthAt
+function baseDepthAt(e) {                              // the season's snow before today, same lookup as bandDepthAt
   const f = Math.min(Math.max((e - E_MIN) / (E_MAX - E_MIN), 0), 1) * (NB - 1), i = Math.floor(f), j = Math.min(i + 1, NB - 1), t = f - i;
   return baseBands[i] * (1 - t) + baseBands[j] * t;
 }
 let baseKey = '', bandKey = '';
 function syncBands() {
-  const bk = SS.startSnowpack + '|' + SS.days.slice(0, SS.dayIndex).map(d => d.total).join();
+  const bk = String(SS.startSnowpack);
   if (bk !== baseKey) {
     baseKey = bk; bandKey = '';
     bands.fill(0);
-    deposit(SS.startSnowpack, E_MIN - 400);            // the boot-up snow already covers the whole range
-    for (const d of SS.days.slice(0, SS.dayIndex)) fall(d.total);
+    deposit(SS.startSnowpack, E_MIN - 400);            // the season so far covers the whole range
     baseBands.set(bands);
   }
-  const L = SS.level, key = SS.version + ':' + L.toFixed(5);
+  const T = today().total, L = DAY.level, key = T + ':' + L.toFixed(5);
   if (key === bandKey) return;
   bandKey = key;
   bands.set(baseBands);
-  fall(SS.total, L);
+  fall(T, L);
   bandTex.needsUpdate = true;
 }
 
@@ -58,7 +73,7 @@ function solarHoursNow() {
 // ---------- view ----------
 // The map always draws in pixels, with names and snow; the only control is a reset button that appears
 // once the camera has left the start view.
-let lightingDirty = true, overcast = 0;
+let lightingDirty = true, overcast = 0, viewKey = '';
 // Load-in view: below the cloud deck (lowest layer ~1.72 km), looking up into Tuckerman Ravine with the summit cone
 // above it. Picked from three rounds of test renders; portrait screens get a wider framing so the bowl stays in shot.
 const START = { wide: { p: [2.8, 1.48, 1.6], t: [0.5, 1.33, 0.55] }, tall: { p: [3.2, 1.50, 2.7], t: [0.65, 1.28, 0.75] } };
@@ -75,7 +90,7 @@ controls.addEventListener('start', () => { camTween = null; });    // grabbing t
 function syncReset() { const show = !camTween && offStart(); if (resetBtn.hidden === show) resetBtn.hidden = !show; }
 
 // ---------- meter ----------
-let meterScale = 0, lastStats = 0;
+let meterScale = 0;
 const niceScale = v => [6, 12, 18, 24, 36, 48, 60, 72, 96].find(s => v <= s) || Math.ceil(v / 24) * 24;
 function drawTicks(scale) {
   const t = $('ticks'); t.innerHTML = '';
@@ -84,31 +99,36 @@ function drawTicks(scale) {
     d.style.bottom = (i / n * 100) + '%'; d.textContent = Number.isInteger(v) ? v : v.toFixed(1); t.appendChild(d);
   }
 }
-function updateMeter() {                               // the summit: all the snow on the ground, and how much of it fell today
-  const depth = SS.base + SS.level, end = SS.base + SS.total, sc = niceScale(Math.max(end, 6));
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const dayLabel = iso => { const [, m, d] = iso.split('-').map(Number); return 'TODAY, ' + MONTHS[m - 1] + ' ' + d; };   // under "SNOW THROUGH"
+function updateMeter() {                               // the summit: the season so far, and how much of today's forecast has fallen
+  const d = today(), T = d.total, L = DAY.level, base = SS.startSnowpack;
+  const depth = base + L, end = base + T, sc = niceScale(Math.max(end, 6));
   if (sc !== meterScale) { meterScale = sc; drawTicks(sc); }
-  $('fillBase').style.setProperty('--b', (SS.base / sc * 100) + '%');
-  $('fill').style.setProperty('--fp', (depth / sc * 100) + '%');
-  $('fillQueued').style.setProperty('--q', (end / sc * 100) + '%');
-  $('totalIn').textContent = depth.toFixed(1);
-  $('totalCm').textContent = (depth * 2.54).toFixed(1) + ' CM';
-  $('todayIn').textContent = '+' + SS.level.toFixed(1);
-  $('todayOf').textContent = SS.total > 0 ? `OF ${SS.total.toFixed(1)} IN DUE` : 'NO SNOW DUE';
-  const now = new Date(); $('mClock').textContent = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
-  $('rateNow').textContent = (SS.playing ? SS.RATE_IN_PER_MIN : 0).toFixed(1) + '/MIN';
-  $('queuedTotal').textContent = (SS.total - SS.level).toFixed(1);
-  $('mTuck').textContent = (SS.tuckBase + SS.tuck()).toFixed(1);
+  put('mDate', dayLabel(d.date));
+  putVar('fillBase', '--b', (base / sc * 100).toFixed(2) + '%');
+  putVar('fill', '--fp', (depth / sc * 100).toFixed(2) + '%');
+  putVar('fillQueued', '--q', (end / sc * 100).toFixed(2) + '%');
+  put('totalIn', depth.toFixed(1));
+  put('totalCm', (depth * 2.54).toFixed(1) + ' CM');
+  put('todayIn', '+' + L.toFixed(1));
+  put('todayOf', T > 0 ? `OF ${T.toFixed(1)} IN DUE` : 'NO SNOW DUE');
+  const now = new Date(); put('mClock', pad2(now.getHours()) + ':' + pad2(now.getMinutes()));
+  put('queuedTotal', (T - L).toFixed(1));
+  put('mTuck', (base + L * SS.tuckermanAdjust(d.windMph, d.windDir).factor).toFixed(1));
 }
 
 // ---------- hover probe ----------
 const tip = $('tip');
 const ray = new THREE.Raycaster();
-let hoverXY = null;
+let hoverXY = null, tipKey = '';
 canvas.addEventListener('pointermove', e => { hoverXY = [e.clientX, e.clientY]; });
-canvas.addEventListener('pointerleave', () => { hoverXY = null; tip.style.display = 'none'; });
+canvas.addEventListener('pointerleave', () => { hoverXY = null; tipKey = ''; tip.style.display = 'none'; });
 canvas.addEventListener('pointerdown', () => { tip.style.display = 'none'; });
 function updateTip() {
-  if (!hoverXY) return;
+  const key = hoverXY && hoverXY + '|' + bandKey + viewKey;
+  if (!hoverXY || key === tipKey) return;               // same spot, same view, same snow
+  tipKey = key;
   const [cx, cy] = hoverXY, r = canvas.getBoundingClientRect();
   ray.setFromCamera(new THREE.Vector2((cx - r.left) / r.width * 2 - 1, -(cy - r.top) / r.height * 2 + 1), camera);
   const t = raycastTerrain(ray.ray.origin, ray.ray.direction);
@@ -171,7 +191,11 @@ function resize() {
   renderer.setPixelRatio(1 / pixelK());
   renderer.setSize(viewW, viewH, false);
   camera.aspect = viewW / viewH; camera.fov = camera.aspect < 0.8 ? 58 : 40;
-  const v = r, m = $('meter').getBoundingClientRect();
+  const meter = $('meter');                            // short windows: drop the meter's least needed rows until it fits
+  meter.classList.remove('tight', 'tighter');
+  if (meter.scrollHeight > meter.clientHeight + 1) meter.classList.add('tight');
+  if (meter.scrollHeight > meter.clientHeight + 1) meter.classList.add('tighter');
+  const v = r, m = meter.getBoundingClientRect();
   if (m.width > v.width * 0.6) camera.setViewOffset(viewW, viewH, 0, -(m.bottom - v.top) / 2, viewW, viewH);
   else camera.setViewOffset(viewW, viewH, -(m.right - v.left) / 2, 0, viewW, viewH);
   camera.updateProjectionMatrix();
@@ -182,19 +206,22 @@ function resize() {
 }
 new ResizeObserver(resize).observe(viewer);
 resize();
+window.pixelFonts.then(() => { for (const p of PLACES) p.w = 0; viewKey = ''; resize(); });   // the pixel fonts change the meter's height and the names' widths once they load
 updateAtmosphere(solarHoursNow(), 0);
 applyExaggeration();
 
-// ---------- loop ----------
-const clock = new THREE.Clock();
-let elapsed = 0, lastSunKey = '', flakeTime = 0;
-function frame() {
-  const dt = Math.min(clock.getDelta(), 0.1);
-  elapsed += dt;
-  const visible = !$('page-mountain').hidden && viewW > 1;
-  if (visible) {
+// ---------- one frame, called by the site's clock (tick() in app.js) while this page is showing ----------
+let elapsed = 0, lastSunKey = '', flakeTime = 0, handsOn = 0, still = 0;
+function trackView() {                                 // has the camera moved since the last frame?
+  const key = camera.matrixWorld.elements.join() + camera.projectionMatrix.elements.join();
+  still = key === viewKey ? still + 1 : 0; viewKey = key;
+}
+function frame(dt) {
+  elapsed += dt; handsOn -= dt;
+  if (viewW > 1) {
+    stepToday(dt);
     syncBands();
-    const stormy = SS.total > 0, piling = SS.playing;        // a snowy day snows here the whole time; heaviest while it piles up
+    const stormy = today().total > 0, piling = DAY.playing;  // a snowy day snows here the whole time; heaviest while it piles up
     if (stormy) flakeTime += dt;
     const targetOver = stormy ? (piling ? 0.8 : 0.6) : 0;
     overcast += (targetOver - overcast) * Math.min(dt * 0.8, 1);
@@ -204,12 +231,12 @@ function frame() {
     if (lightingDirty || sunKey !== lastSunKey) { shadowPass.uniforms.uSun.value.copy(atmo.sunDir); runPass(shadowPass, shadowRT); lightingDirty = false; lastSunKey = sunKey; }
     terrainUniforms.uOver.value = overcast; terrainUniforms.uFogDen.value = 0.009 + overcast * 0.010; terrainUniforms.uTime.value = elapsed;
     skyMat.uniforms.uOver.value = overcast;
-    const front = piling ? frontAt(SS.level) : E_MIN - 400;
-    const intensityTarget = stormy ? (piling ? 1 : 0.55) * 0.22 : 0;   // sparse 1-2 px flakes
+    const front = piling ? frontAt(DAY.level) : E_MIN - 400;
+    const intensityTarget = stormy ? (piling ? 1 : 0.55) : 0;   // the share of the flakes that are falling
     flakeUniforms.uIntensity.value += (intensityTarget - flakeUniforms.uIntensity.value) * Math.min(dt * (intensityTarget > 0 ? 1.5 : 4), 1);
     flakeUniforms.uTime.value = flakeTime; flakeUniforms.uFront.value = front;
     flakeUniforms.uLight.value.setRGB(1.15, 1.17, 1.2);
-    flakes.visible = flakeUniforms.uIntensity.value > 0.005;
+    flakes.visible = flakeUniforms.uIntensity.value > 0.02;
     cloudUniforms.uAmt.value += ((stormy ? 1 : 0) - cloudUniforms.uAmt.value) * Math.min(dt * 0.6, 1);
     cloudUniforms.uTime.value = elapsed;
     cloudUniforms.uFrontR.value = 2 + 14 * THREE.MathUtils.clamp((E_MAX - front) / (E_MAX - E_MIN), 0, 1);
@@ -223,12 +250,17 @@ function frame() {
     }
     controls.update();
     renderer.render(scene, camera);
-    updateLabels(true);
+    trackView();
+    if (still < 9) updateLabels(true);                  // names only move with the camera; every 8th pass checks which are behind a ridge
     updateMeter();
     syncReset();
     updateTip();
   }
-  requestAnimationFrame(frame);
 }
-window.__mtn = { camera, controls, bands, syncBands };
-requestAnimationFrame(() => { $('loading').classList.add('hide'); frame(); });
+controls.addEventListener('start', () => { handsOn = Infinity; });
+controls.addEventListener('end', () => { handsOn = 1; });      // the view glides on for a moment after letting go
+for (const e of ['wheel', 'keydown']) canvas.addEventListener(e, () => { if (handsOn < 1) handsOn = 1; }, { passive: true });
+document.addEventListener('visibilitychange', () => { if (document.hidden) handsOn = 0; });
+SS.on(kind => { if (kind === 'open') replayToday(); });         // the page was opened again
+replayToday();
+SS.mountain = { frame, moving: () => handsOn > 0 || !!camTween, camera, controls, bands, syncBands };

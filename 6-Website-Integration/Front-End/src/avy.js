@@ -1,7 +1,7 @@
 
 // =====================================================================
 // SLABS · Stage 3, black diamond: the Tuckerman wind and storm slab projection.
-// The 14 colour tiles, the day's report, the slope-by-slope map, the four ski routes and the chart all read the same
+// The day tiles, the day's report, the slope-by-slope map, the four ski routes and the chart all read the same
 // numbers: slabOutlook() above for the weather, the DEM for every slope's aspect and steepness.
 // =====================================================================
 Object.assign(ICON_COL, { i: '#d2ebf4', s: '#86bcd9', l: '#7fb6d6' });
@@ -24,7 +24,7 @@ const longDate = iso => fmtDate(iso, { weekday: 'long', month: 'long', day: 'num
 const STORM_HEX = '#b9a8e6', WIND_HEX = '#86bcd9';
 
 // ---------- the ravine: every steep DEM cell inside the cirque, with its aspect and slope ----------
-let RAVINE = RAVINE_FALLBACK, ravineFromDEM = false;
+let RAVINE = null;                             // measured the first time the page is opened
 // the cirque: below the Alpine Garden rim, east of the headwall's top, and north of Boott Spur's crest (traced on the DEM)
 const CREST = [[-71.306, 44.2565], [-71.302, 44.2565], [-71.298, 44.2550], [-71.294, 44.2530], [-71.290, 44.2535], [-71.286, 44.2535], [-71.282, 44.2545], [-71.278, 44.2550]];
 function crestLat(lon) {
@@ -34,8 +34,7 @@ function crestLat(lon) {
 }
 const inRavine = (lat, lon, e) => lon > -71.3045 && lon < -71.2795 && lat < 44.2672 && lat > crestLat(lon) && e > 1150;
 function buildRavine() {
-  const D = demData(); if (!D) return false;
-  const n = D.n, m = D.ext * 1000 / (n - 1), H = (r, c) => D.h[r * n + c], cells = [];
+  const D = terrain(), n = D.n, m = D.ext * 1000 / (n - 1), H = (r, c) => D.h[r * n + c], cells = [];
   for (let r = 1; r < n - 1; r++) {
     const lat = D.lat0 - ((r / (n - 1)) * D.ext - D.ext / 2) / 111.2; if (lat <= 44.2525 || lat >= 44.2672) continue;
     for (let c = 1; c < n - 1; c++) {
@@ -44,8 +43,7 @@ function buildRavine() {
       if (slope >= AVY.SLOPE_MIN) cells.push({ aspect: (Math.atan2(-gx, gy) * 180 / Math.PI + 360) % 360, slope });
     }
   }
-  if (cells.length) { RAVINE = cells; ravineFromDEM = true; }
-  return ravineFromDEM;
+  return cells;
 }
 
 // ---------- the outlook: weather per day, then slab on every aspect, the ravine's worst slope and the four routes ----------
@@ -53,6 +51,7 @@ let AV = [];
 const avyExtras = [];                          // panels that plug in here: { layout(S), sync(), draw() } (see wip/slabs-chart.js)
 const better = (a, b) => !a || b.level > a.level || (b.level === a.level && b.L > a.L);
 function assess() {
+  RAVINE = RAVINE || buildRavine();
   const out = slabOutlook(SS.days, SS.startSnowpack);
   return out.map((o, i) => {
     const byAsp = Array.from({ length: 360 }, (_, a) => slabOn(out, a, i));        // wind slab on a slope of each whole-degree aspect
@@ -106,11 +105,14 @@ function pixCanvas(cv) {
 }
 const pixScale = () => innerWidth < 700 ? Math.max(2, K - 1) : K;
 
-// ---------- the 14 tiles: the level's colour and its number ----------
-const avTiles = dayCells($('aDays'), 'adt', () => '<span class="dw"></span><b><em class="lvn" aria-hidden="true"></em></b>', 7);
+// ---------- the day tiles: the level's colour and its number ----------
+const avTiles = dayCells($('aDays'), 'adt', '<span class="dw"></span><b><em class="lvn" aria-hidden="true"></em></b>', 7);
 
+let avyKey = '';                               // the forecast and pixel size the page was last filled in for
 function syncAvy() {
-  AV = assess();
+  const key = SS.version + '|' + K;
+  if (page !== 'slabs' || key === avyKey) return;                                   // rating every slope takes a moment: only when it will be seen
+  avyKey = key; AV = assess();
   const i0 = SS.dayIndex, o = AV[i0];
   AV.forEach((a, i) => {
     const t = avTiles[i], L = DANGER[a.level];
@@ -190,16 +192,6 @@ const avMap = Object.assign(pixCanvas($('avyMap')), { geo: null, base: null, key
 $('aKey').innerHTML = DANGER.slice(1).map((L, k) => `<span><i style="background:${L.c}"></i>${k + 1} ${L.n}</span>`).join('') +
   '<span class="note">Dotted 30-34° · solid 35-49° · dark 50°+</span><span><i class="nr"></i>Steep, outside the ravine: not rated</span><span><i class="bs"></i>Blowing snow</span>';
 
-let DEMH = null;
-function demData() {                 // the inlined DEM loads after this script, so it is decoded on first use
-  if (DEMH) return DEMH;
-  const D = window.MTW_DEM; if (!D) return null;
-  const bin = atob(D.data), u8 = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-  const u16 = new Uint16Array(u8.buffer), h = new Float32Array(u16.length);
-  for (let i = 0; i < u16.length; i++) h[i] = u16[i] * D.scale;
-  return (DEMH = { n: D.size, ext: D.extentMeters / 1000, h, lat0: D.center[0], lon0: D.center[1], kmLon: 111.2 * Math.cos(D.center[0] * Math.PI / 180) });
-}
 function demAt(D, lat, lon) {         // bilinear, metres
   const n = D.n, c = ((lon - D.lon0) * D.kmLon + D.ext / 2) / D.ext * (n - 1), r = (-(lat - D.lat0) * 111.2 + D.ext / 2) / D.ext * (n - 1);
   const x0 = clamp(Math.floor(c), 0, n - 2), y0 = clamp(Math.floor(r), 0, n - 2), tx = clamp(c - x0, 0, 1), ty = clamp(r - y0, 0, 1), h = D.h;
@@ -209,7 +201,7 @@ function demAt(D, lat, lon) {         // bilinear, metres
 const mapLL = (x, y) => [AMAP.n - (y + 0.5) / avMap.H * (AMAP.n - AMAP.s), AMAP.w + (x + 0.5) / avMap.W * (AMAP.e - AMAP.w)];
 const toAMap = (lat, lon) => [(lon - AMAP.w) / (AMAP.e - AMAP.w) * avMap.W, (AMAP.n - lat) / (AMAP.n - AMAP.s) * avMap.H];
 function buildGeo() {
-  const D = demData(), m = avMap, { W, H } = m; if (!D) return false;
+  const D = terrain(), m = avMap, { W, H } = m;
   const h = new Float32Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const [la, lo] = mapLL(x, y); h[y * W + x] = demAt(D, la, lo); }
   const pxM = (AMAP.e - AMAP.w) * D.kmLon * 1000 / W, at = (x, y) => h[clamp(y, 0, H - 1) * W + clamp(x, 0, W - 1)];
@@ -223,7 +215,6 @@ function buildGeo() {
     const [la, lo] = mapLL(x, y); rav[k] = inRavine(la, lo, h[k]) ? 1 : 0;
   }
   m.geo = { h, slope, aspect, shade, rav, pxM };
-  return true;
 }
 const slopeBand = s => s < AVY.SLOPE_MIN ? -1 : s < AVY.SLOPE_PRIME ? 0 : s < AVY.SLOPE_SHED ? 1 : 2;
 function buildMapBase(o) {
@@ -259,8 +250,8 @@ function layoutAvy() {
 
 function drawMap(dt) {
   const m = avMap, o = AV[SS.dayIndex]; if (!o || !m.W) return;
-  if (!m.geo && !buildGeo()) return;
-  const key = [SS.dayIndex, SS.version, m.W, ravineFromDEM].join('|');
+  if (!m.geo) buildGeo();
+  const key = [SS.dayIndex, SS.version, m.W].join('|');
   if (key !== m.key) { buildMapBase(o); m.key = key; }
   const { W, H, buf } = m, d = o.d, g = m.geo;
   buf.set(m.base);
@@ -310,12 +301,10 @@ avMap.cv.addEventListener('pointermove', e => {
 });
 avMap.cv.addEventListener('pointerleave', () => { $('tip').style.display = 'none'; });
 
-// ---------- optional panels: the 14-day chart is a work in progress, kept in wip/ and built in only on request ----------
+// ---------- optional panels: the outlook chart is a work in progress, kept in wip/ and built in only on request ----------
 /*__WIP_CHART_JS__*/
 
 function updateAvy(dt) {
-  if (!ravineFromDEM && window.MTW_DEM && buildRavine()) syncAvy();               // the terrain arrives after this script: re-rate with every real slope
-  if (page !== 'slabs' || document.hidden) return;
   drawMap(dt); avyExtras.forEach(x => x.draw());
 }
-new ResizeObserver(() => layoutAvy()).observe($('avyMap').parentElement);   // the bench opening or closing resizes it too
+new ResizeObserver(queueLayout).observe($('avyMap').parentElement);          // the bench opening or closing resizes it too

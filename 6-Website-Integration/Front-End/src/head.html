@@ -6,11 +6,27 @@
 <title>Summit Stake · Mount Washington daily snowfall</title>
 <meta name="description" content="Daily snowfall projections for the summit of Mount Washington, New Hampshire, piled onto two pixel-art snow stakes and a live 3D model of the Presidential Range.">
 <meta name="theme-color" content="#0c3439">
+<!--__ICONS__-->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- Jersey 10: pixel sports-jersey numerals (scoreboard). VT323: readable terminal pixels (body).
      Silkscreen: tiny all-caps HUD labels. Each is only ever used at sizes that land on its pixel grid. -->
-<link href="https://fonts.googleapis.com/css2?family=Jersey+10&family=Silkscreen:wght@400;700&family=VT323&display=swap" rel="stylesheet">
+<script>
+// The pixel fonts come from Google. The page holds its first paint for them, but never longer than 1.2 seconds: on a slow or missing
+// connection it opens in the fallback fonts and changes over when they arrive. window.pixelFonts resolves once they have.
+(() => {
+  const root = document.documentElement, show = () => root.classList.remove('fonts-wait');
+  root.classList.add('fonts-wait'); setTimeout(show, 1200);
+  window.pixelFonts = new Promise(done => {
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.media = 'print';          // print: fetched without blocking the page
+    css.href = 'https://fonts.googleapis.com/css2?family=Jersey+10&family=Silkscreen&family=VT323&display=swap';
+    css.onload = () => { css.media = 'all'; Promise.all(['30px "Jersey 10"', '16px Silkscreen', '25px VT323'].map(f => document.fonts.load(f))).then(done, done); };
+    css.onerror = show;
+    document.head.append(css);
+  });
+  window.pixelFonts.then(show);
+})();
+</script>
 <style>
 /* =====================================================================
    Summit Stake · 16-bit edition
@@ -20,6 +36,7 @@
    Type sizes: Jersey at 10p and 20p (one / two game pixels per glyph
    pixel), VT323 at 25px, Silkscreen at 16px. Nothing else.
    ===================================================================== */
+.fonts-wait body { visibility: hidden; }
 :root {
   --p: 3px;
   --ink: #0b1a1f;
@@ -121,6 +138,7 @@ canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
   text-decoration: none; color: var(--aqua-100); font: 400 var(--j1)/1 var(--jersey); border: var(--p) solid transparent; clip-path: var(--notch);
 }
 .trails a:hover { color: var(--cream); background: var(--aqua-900); }
+.trails a:active { transform: translateY(var(--p)); }   /* a tab sinks one game pixel when pressed */
 .trails a[aria-current="page"] { background: var(--cream); color: var(--ink); border-color: var(--ink); box-shadow: inset 0 calc(var(--p) * -1) 0 var(--tan); }
 .trails .sym svg { display: block; }
 .bar-right { justify-self: end; display: flex; align-items: center; gap: calc(var(--p) * 4); }
@@ -163,10 +181,10 @@ main { min-width: 0; }
 .card .pts small { font: 400 var(--j1)/1 var(--jersey); color: var(--mustard-lite); }
 .card .bar { grid-area: bar; height: calc(var(--p) * 2); background: #22343a; }
 .card .bar i { display: block; height: 100%; width: 0; background: repeating-linear-gradient(90deg, var(--cream) 0 calc(var(--p) * 3), var(--ice) calc(var(--p) * 3) calc(var(--p) * 4)); }
-/* the 14-day outlook strip: one cell per day, a bar for the snow, the weekday underneath */
+/* the 7-day outlook strip: one cell per day, a bar for the snow, the weekday underneath */
 .outlook { align-self: stretch; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: calc(var(--p) * 2); }
 .oarrow { padding: 0; width: calc(var(--p) * 10); }
-.odays { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: var(--p); padding: var(--p); background: var(--ink); box-shadow: calc(var(--p) * 2) calc(var(--p) * 2) 0 rgba(8,38,41,.6); }
+.odays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--p); padding: var(--p); background: var(--ink); box-shadow: calc(var(--p) * 2) calc(var(--p) * 2) 0 rgba(8,38,41,.6); }
 .od { display: flex; flex-direction: column; align-items: center; gap: var(--p); height: calc(var(--p) * 20); min-width: 0; padding: calc(var(--p) * 2) 0 var(--p); border: 0; background: transparent; cursor: pointer; }
 .od s { flex: 1; align-self: stretch; display: flex; align-items: flex-end; justify-content: center; min-height: 0; }
 .od i { display: block; width: 50%; height: 0; min-height: var(--p); background: repeating-linear-gradient(0deg, var(--cream) 0 var(--p), var(--ice) var(--p) calc(var(--p) * 2)); }
@@ -187,6 +205,10 @@ main { min-width: 0; }
 .docbtn { position: absolute; z-index: 4; left: calc(var(--p) * 6); bottom: calc(var(--p) * 6); }
 
 .replay { position: absolute; z-index: 5; right: calc(var(--p) * 6); bottom: calc(var(--p) * 6); }
+/* the title screen's copyright line, where an old cartridge put its own */
+.copyright { position: absolute; z-index: 4; left: 50%; bottom: calc(var(--p) * 8); transform: translateX(-50%); margin: 0;
+  font: 400 var(--small)/1 var(--silk); color: var(--ink); white-space: nowrap; letter-spacing: .04em; }
+.copyright i { font-style: normal; }
 
 /* ================================================================ page headers: stage card + RPG dialog box */
 .pagewrap { min-height: calc(100vh - var(--nav-h)); padding: calc(var(--p) * 10) calc(var(--p) * 10) calc(var(--p) * 14); }
@@ -197,6 +219,7 @@ main { min-width: 0; }
 .dialog { padding: calc(var(--p) * 4) calc(var(--p) * 6) calc(var(--p) * 4); display: flex; align-items: center; }
 .dialog p { margin: 0; font: 400 var(--body)/1.04 var(--vt); max-width: 36em; }
 .dialog { cursor: pointer; }
+.untyped { color: transparent; }
 .dialog .more { position: absolute; right: calc(var(--p) * 4); bottom: calc(var(--p) * 3); color: var(--rust); visibility: hidden; }
 .dialog.done .more { visibility: visible; }
 
@@ -218,8 +241,13 @@ main { min-width: 0; }
 #loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; background: var(--aqua-950);
   z-index: 4; font: 400 var(--body)/1.04 var(--vt); color: var(--aqua-100); padding: 20px; text-align: center; }
 #loading.hide { display: none; }
+#loadHelp { max-width: 420px; }
 /* the snow gauge as a HUD meter */
 #meter { position: absolute; left: calc(var(--p) * 4); top: calc(var(--p) * 4); bottom: calc(var(--p) * 4); width: calc(var(--p) * 58); padding: calc(var(--p) * 4); display: flex; flex-direction: column; gap: calc(var(--p) * 3); }
+/* the day the map shows: always today */
+.mday { display: flex; flex-direction: column; gap: var(--p); padding-bottom: calc(var(--p) * 2); border-bottom: var(--p) solid var(--aqua-700); }
+.mday b { font: 400 var(--j1)/.85 var(--jersey); color: var(--cream); white-space: nowrap; }
+.mday span { font: 400 var(--small)/1 var(--silk); color: var(--aqua-100); white-space: nowrap; }
 #meterReadout { display: flex; flex-direction: column; gap: calc(var(--p) * 4); }
 #meterReadout .k { display: block; margin-bottom: calc(var(--p) * 2); font: 400 var(--small)/1 var(--silk); color: var(--mustard); white-space: nowrap; }
 #meterReadout .v { white-space: nowrap; }
@@ -228,13 +256,13 @@ main { min-width: 0; }
 #meterReadout .today .k { color: var(--aqua-100); }
 #meterReadout .unit { font: 400 var(--j1)/1 var(--jersey); color: var(--mustard); margin-left: var(--p); }
 #meterReadout .cm { font: 400 var(--small)/1 var(--silk); color: var(--aqua-300); margin-top: calc(var(--p) * 2); white-space: nowrap; }
-/* the tube: earlier days' snow (blue) under today's (white), and what is still to fall (checks) */
+/* the tube: the season's snow before today (blue) under today's (white), and what is still to fall (checks) */
 #fillBase { position: absolute; left: 0; right: 0; bottom: 0; height: var(--b, 0%); background: repeating-linear-gradient(#a9c7da 0 var(--p), #7fa0b8 var(--p) calc(var(--p) * 2)); }
 .gkey { display: flex; gap: calc(var(--p) * 3); font: 400 var(--small)/1 var(--silk); color: var(--aqua-100); white-space: nowrap; }
 .gkey span { display: inline-flex; align-items: center; gap: var(--p); }
 .gkey i { display: inline-block; width: calc(var(--p) * 3); height: calc(var(--p) * 3); border: var(--p) solid var(--ink); }
 .gkey .kb { background: #a9c7da; } .gkey .kt { background: #ffffff; }
-#gauge { position: relative; flex: 1; min-height: 100px; display: flex; gap: calc(var(--p) * 3); }
+#gauge { position: relative; flex: 1; min-height: calc(var(--p) * 24); display: flex; gap: calc(var(--p) * 3); }
 #tube { position: relative; width: calc(var(--p) * 10); height: 100%; background: var(--ink); border: var(--p) solid var(--ink); box-shadow: 0 0 0 var(--p) var(--aqua-600); overflow: hidden; }
 #fill { position: absolute; left: 0; right: 0; bottom: 0; height: var(--fp, 0%); background: repeating-linear-gradient(#ffffff 0 var(--p), #e2eef5 var(--p) calc(var(--p) * 2)); }
 #fillQueued { position: absolute; left: 0; right: 0; bottom: 0; height: var(--q, 0%); background: repeating-conic-gradient(var(--aqua-700) 0 25%, transparent 0 50%) 0 0 / calc(var(--p) * 2) calc(var(--p) * 2); }
@@ -244,8 +272,14 @@ main { min-width: 0; }
 .mstat { display: flex; justify-content: space-between; gap: var(--p); font: 400 var(--small)/1.3 var(--silk); white-space: nowrap; }
 .mstat span:first-child { color: var(--aqua-300); }
 #meterStats { display: flex; flex-direction: column; gap: var(--p); border-top: var(--p) solid var(--aqua-700); padding-top: calc(var(--p) * 3); }
+/* short windows: drop the stats rows, then the cm lines, rather than clip the bottom of the meter (set by glue.js) */
+#meter.tight #meterStats, #meter.tighter #meterStats, #meter.tighter #meterReadout .cm { display: none; }
 @container viewer (max-width: 640px) {
-  #meter { right: calc(var(--p) * 4); bottom: auto; width: auto; padding: calc(var(--p) * 3); flex-direction: row; align-items: center; gap: calc(var(--p) * 4); }
+  .mday { flex: 1 0 100%; flex-direction: row; gap: calc(var(--p) * 2); align-items: baseline; padding-bottom: calc(var(--p) * 2); }
+  .mday b { font-size: var(--small); font-family: var(--silk); color: var(--cream); }
+}
+@container viewer (max-width: 640px) {
+  #meter { right: calc(var(--p) * 4); bottom: auto; width: auto; padding: calc(var(--p) * 3); flex-direction: row; flex-wrap: wrap; align-items: center; gap: calc(var(--p) * 2) calc(var(--p) * 4); }
   #ticks, #meterStats, .gkey, #meterReadout .cm { display: none; }
   #meterReadout { flex-direction: row; gap: calc(var(--p) * 4); flex: none; }
   #meterReadout .k { margin-bottom: var(--p); }
@@ -273,7 +307,7 @@ input[type=range]::-moz-range-thumb { width: calc(var(--p) * 3); height: calc(va
 
 /* ================================================================ SLABS: the Tuckerman wind and storm slab projection */
 /* words on this page are VT323 (the sharper pixel face) at 25px; Jersey only for headings */
-.avy-days { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: var(--p); }
+.avy-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--p); }
 .adt { display: flex; flex-direction: column; min-width: 0; padding: 0; cursor: pointer; background: var(--ink); color: var(--aqua-100); border: var(--p) solid var(--ink); }
 .adt .dw { padding: var(--p) 0 calc(var(--p) * 1.5); font: 400 var(--body)/1 var(--vt); text-align: center; white-space: nowrap; overflow: hidden; }
 .adt .dw i { font-style: normal; }
@@ -492,6 +526,60 @@ input[type=range]::-moz-range-thumb { width: calc(var(--p) * 3); height: calc(va
 .season-rows .m { --c: var(--green); }
 .season-rows .p { --c: var(--aqua-600); }
 .season-rows .x { --c: var(--tan); }
+
+/* patch notes: newest first, a dated block per update, a sign in front of each line */
+.patch { margin-top: calc(var(--p) * 10); padding: calc(var(--p) * 8); scroll-margin-top: calc(var(--nav-h) + var(--p) * 4); }
+.patch h2 { margin: 0 0 calc(var(--p) * 6); font: 400 var(--j1)/1 var(--jersey); color: var(--ink); }
+.patch > ol { list-style: none; margin: 0; padding: 0; display: grid; gap: calc(var(--p) * 5); }
+.patch > ol > li { display: grid; grid-template-columns: calc(var(--p) * 34) minmax(0, 1fr); column-gap: calc(var(--p) * 4); }
+.patch time { font: 400 var(--body)/1.2 var(--vt); color: var(--aqua-700); }
+.patch ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--p); }
+.patch ul li { position: relative; padding-left: 1.4em; font: 400 var(--body)/1.2 var(--vt); color: var(--ink); }
+.patch ul li::before { position: absolute; left: 0; width: 1em; text-align: center; color: var(--ink-2); }
+.patch .add::before { content: '+'; color: var(--green); }
+.patch .chg::before { content: '*'; color: var(--aqua-700); }
+.patch .del::before { content: '-'; color: var(--rust-dark); }
+.patch .fix::before { content: '!'; color: var(--rust-dark); }
+.patch > ol > li:not(:first-child) time { color: var(--ink-2); }
+
+/* trail closed: any address that isn't a page */
+.lost { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--p) * 8); text-align: center; }
+.closed-sign { display: flex; align-items: center; width: min(100%, calc(var(--p) * 200)); }
+.closed-sign .rope { flex: 1; height: calc(var(--p) * 2);
+  background: repeating-linear-gradient(90deg, var(--mustard) 0 calc(var(--p) * 4), var(--ink) calc(var(--p) * 4) calc(var(--p) * 8)); }
+.closed-sign b { padding: calc(var(--p) * 3) calc(var(--p) * 5) calc(var(--p) * 4); font: 400 var(--j1)/1 var(--jersey); font-weight: 400; color: var(--ink);
+  background: var(--mustard); border: var(--p) solid var(--ink); box-shadow: var(--p) var(--p) 0 var(--ink); white-space: nowrap; }
+.lost > p { margin: 0; max-width: 30em; font: 400 var(--body)/1.3 var(--vt); color: var(--aqua-100); }
+.lost code { font: inherit; color: var(--mustard); overflow-wrap: anywhere; }
+.continue { display: flex; align-items: baseline; gap: calc(var(--p) * 4); font: 400 var(--j1)/1 var(--jersey); color: var(--cream); }
+.continue b { font: 400 var(--j2)/1 var(--jersey); color: var(--mustard); min-width: 1ch; }
+
+/* credits: every page but home, like the staff roll at the end of a game */
+.credits { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: calc(var(--p) * 10); align-items: end;
+  padding: calc(var(--p) * 10) calc(var(--p) * 10) calc(var(--p) * 12); background: var(--ink); color: var(--aqua-100);
+  box-shadow: 0 calc(var(--p) * -1) 0 var(--mustard), 0 calc(var(--p) * -2) 0 var(--rust); }
+body[data-page="home"] .credits { display: none; }
+.credits h2 { margin: 0 0 calc(var(--p) * 4); font: 400 var(--small)/1 var(--silk); color: var(--mustard); letter-spacing: .1em; }
+.credits dl { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: calc(var(--p) * 2) calc(var(--p) * 5); }
+.credits dt { font: 400 var(--small)/1.6 var(--silk); color: var(--aqua-300); }
+.credits dd { margin: 0; font: 400 var(--body)/1.1 var(--vt); color: var(--cream); }
+.credits a { color: inherit; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.credits a:hover { color: var(--mustard); }
+.runlog { display: grid; gap: calc(var(--p) * 2); justify-items: end; text-align: right; }
+.runlog p { margin: 0; font: 400 var(--body)/1.1 var(--vt); color: var(--aqua-100); }
+.runlog p span { color: var(--cream); }
+.runlog .fine { font: 400 var(--small)/1.5 var(--silk); color: var(--aqua-300); }
+#runLine b { font-weight: 400; color: var(--mustard); }
+#runLine:empty { display: none; }
+
+/* the page-change wipe: an ordered dither in ink, drawn in game pixels; never shown with reduced motion */
+#wipe { position: fixed; left: 0; top: 0; z-index: 39; pointer-events: none; image-rendering: pixelated; }
+#wipe[hidden] { display: none; }
+
+/* the Konami code: a short squall and a note at the bottom */
+#squall { position: fixed; inset: 0; z-index: 38; width: 100%; height: 100%; pointer-events: none; image-rendering: pixelated; }
+.toast { position: fixed; left: 50%; bottom: calc(var(--p) * 8); z-index: 46; transform: translateX(-50%); padding: calc(var(--p) * 3) calc(var(--p) * 5) calc(var(--p) * 4);
+  font: 400 var(--body)/1 var(--vt); color: var(--ink); background: var(--mustard); border: var(--p) solid var(--ink); box-shadow: var(--p) var(--p) 0 var(--ink); white-space: nowrap; }
 .season-rows b { grid-row: span 2; font: 400 var(--j1)/1 var(--jersey); color: var(--ink); white-space: nowrap; }
 .season-rows span { font: 400 var(--small)/1 var(--silk); color: var(--rust-dark); }
 .season-rows i { font: 400 var(--body)/1.1 var(--vt); font-style: normal; color: var(--ink-2); }
@@ -548,12 +636,6 @@ input[type=range]::-moz-range-thumb { width: calc(var(--p) * 3); height: calc(va
 .stepper { display: grid; grid-template-columns: calc(var(--p) * 12) 1fr calc(var(--p) * 12); gap: calc(var(--p) * 2); align-items: stretch; }
 .stepper .px-btn { padding: 0; }
 .stepper output { display: grid; place-items: center; padding: var(--p) var(--p) calc(var(--p) * 2); background: var(--cream); color: var(--ink); border: var(--p) solid var(--ink); font: 400 var(--body)/1 var(--vt); white-space: nowrap; }
-.steprow { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--p) * 3); margin-top: calc(var(--p) * 3); }
-.steprow .label { display: block; margin-bottom: calc(var(--p) * 2); color: var(--aqua-300); }
-.pbars { display: grid; grid-template-columns: repeat(24, 1fr); gap: 1px; align-items: end; height: calc(var(--p) * 18); padding: calc(var(--p) * 2); background: var(--lcd); border: var(--p) solid var(--ink); }
-.pbars i { display: block; background: var(--lcd-dim); min-height: 1px; }
-.pbars i.past { background: var(--mustard); }
-.paxis { display: flex; justify-content: space-between; font: 400 var(--small)/1 var(--silk); color: var(--aqua-300); margin-top: calc(var(--p) * 2); }
 .runbtn { width: 100%; margin-top: calc(var(--p) * 4); font-size: var(--j1); padding-top: calc(var(--p) * 3); padding-bottom: calc(var(--p) * 4); }
 .runbtn:active { padding-top: calc(var(--p) * 4); padding-bottom: calc(var(--p) * 3); }
 .bcal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--p); margin-top: calc(var(--p) * 3); }
@@ -606,16 +688,26 @@ input[type=range]::-moz-range-thumb { width: calc(var(--p) * 3); height: calc(va
   .replay { position: relative; right: auto; bottom: auto; margin: calc(var(--p) * 4) calc(var(--p) * 4) 0; align-self: flex-end; }
   .docbtn { position: relative; left: auto; bottom: auto; margin: calc(var(--p) * 4) calc(var(--p) * 4) 0; align-self: flex-start; }
   #viewer { height: 62vh; min-height: 380px; }
-  .pagewrap { padding: calc(var(--p) * 6) calc(var(--p) * 4) calc(var(--p) * 34); }
+  .pagewrap { padding: calc(var(--p) * 6) calc(var(--p) * 4) calc(var(--p) * 12); }
   .stagecard h1 { white-space: normal; }
+  .credits { grid-template-columns: minmax(0, 1fr); padding: calc(var(--p) * 8) calc(var(--p) * 4) calc(var(--p) * 34); gap: calc(var(--p) * 6); }
+  .runlog { justify-items: start; text-align: left; }
+  .copyright { position: relative; left: auto; bottom: auto; transform: none; order: 3; align-self: center; margin-top: calc(var(--p) * 6); color: var(--aqua-100); text-align: center; line-height: 1.6; }
+  .copyright i { display: none; }
+  .copyright span { display: block; }
+  .toast { bottom: calc(var(--p) * 30); }
 }
 @media (max-width: 1100px) {
   .ab-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 700px) {
-  .avy-days { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .adt .dw i { display: none; }
   .adt b { height: calc(var(--p) * 12); }
+}
+@media (max-width: 600px) {
+  .credits dl { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+  .credits dd { margin-bottom: calc(var(--p) * 3); }
+  .patch > ol > li { grid-template-columns: minmax(0, 1fr); row-gap: var(--p); }
 }
 @media (max-width: 600px) {
   /* four trails on a phone: the page you're on keeps its name, the others show just their trail sign */

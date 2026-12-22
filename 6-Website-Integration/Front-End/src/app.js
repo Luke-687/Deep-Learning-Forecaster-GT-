@@ -2,8 +2,8 @@
 // Summit Stake: shared day state, home page, test bench, router.
 // build.py makes two pages from this one file: blocks between BENCH markers are only in the unlinked bench page
 // (summit-stake-bench.html), blocks between LINKED markers only in the page RunSummitStake.py serves (summit-stake.html).
-// Plain script (no imports) so the home page works even before three.js
-// has loaded. The 3D mountain (module below) reads window.SummitStake.
+// Plain script: Home, Slabs and Docs need nothing but this file. The 3D mountain (startMountain, below it in the page)
+// fetches three.js and starts the first time the Mountain page is opened; both share window.SummitStake.
 // =====================================================================
 (() => {
 'use strict';
@@ -11,10 +11,34 @@ const $ = id => document.getElementById(id);
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const pad2 = n => String(n).padStart(2, '0');
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const fmtClock = t => { if (t >= 24) return '24:00'; const m = Math.floor(t * 60 + 1e-6); return pad2(Math.floor(m / 60)) + ':' + pad2(m % 60); };
-const SVGNS = 'http://www.w3.org/2000/svg';
 function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const SKYLINE = /*__SKYLINE__*/;
+
+// ---------------------------------------------------------------------
+// The terrain: a 16 × 16 km grid of elevations (AWS Terrain Tiles / USGS 3DEP), packed by pack-terrain.py. The Slabs map and
+// the 3D mountain share one unpacked copy, made the first time either page is opened (about 10 ms).
+// ---------------------------------------------------------------------
+const TERRAIN = /*__TERRAIN__*/;
+let terrainGrid = null;
+function terrain() {
+  if (terrainGrid) return terrainGrid;
+  const N = TERRAIN.size, bytes = atob(TERRAIN.data), dm = new Int32Array(N * N), h = new Float32Array(N * N);
+  let at = 0, byte = 0, left = 0, mean = 64 * 16;
+  const bit = () => { if (!left) { byte = bytes.charCodeAt(at++); left = 8; } return (byte >> --left) & 1; };
+  for (let i = 0; i < dm.length; i++) {
+    // guess() in pack-terrain.py: carry on the slope from the heights already known to the west and north
+    const r = i / N | 0, c = i % N, w = i ? dm[c ? i - 1 : i - N] : 0, n = r ? dm[i - N] : w, nw = r ? (c ? dm[i - N - 1] : n) : w;
+    const guess = (2 * (w + n - nw) + (2 * w - (c > 1 ? dm[i - 2] : w)) + (2 * n - (r > 1 ? dm[i - 2 * N] : n))) >> 2;
+    let k = 31 - Math.clz32(mean >> 4 || 1), miss = 0;           // then read how far off the guess was
+    while (bit()) miss++;
+    for (; k > 0; k--) miss = miss << 1 | bit();
+    mean += miss - (mean >> 4);
+    dm[i] = guess + (miss & 1 ? -(miss + 1 >> 1) : miss >> 1);
+    h[i] = dm[i] * TERRAIN.scale;                                 // decimetres to metres
+  }
+  const [lat0, lon0] = TERRAIN.center;
+  return terrainGrid = { n: N, ext: TERRAIN.km, h, lat0, lon0, kmLon: 111.2 * Math.cos(lat0 * Math.PI / 180) };   // row 0 = north
+}
 
 // ---------------------------------------------------------------------
 // Tuckerman Ravine adjustment: PLACEHOLDER PHYSICS, replace freely.
@@ -92,6 +116,7 @@ function save(days) {
 }
 /*</BENCH>*/
 
+const clock = { running: false, last: 0, drawn: 0 };       // see tick() at the end
 const listeners = new Set();
 const SS = {
   days: load(), dayIndex: 0, adj: null, version: 0, level: 0, playing: false, RATE_IN_PER_MIN, OUTLOOK_DAYS,
@@ -119,11 +144,7 @@ const SS = {
     this.dayIndex = i; this.playing = false; this._commit(false);
     if (REDUCED) this.showFull(); else this.replay();
   },
-  _patch(i, { date, hourly, ...rest }) {
-    const f = Object.assign(this.days[i], rest);
-    if (Array.isArray(hourly)) f.total = hourly.reduce((a, v) => a + Math.max(0, +v || 0), 0);   // older callers
-    clean(f);
-  },
+  _patch(i, { date, ...rest }) { clean(Object.assign(this.days[i], rest)); },
   /** Set the snowpack the model boots up with (inches on the ground at both stakes before the first day). */
   setStartSnowpack(inches) { this.startSnowpack = clamp(+inches || 0, 0, 600); this._commit(false); },
   _commit(persist) {
@@ -142,20 +163,34 @@ const SS = {
   tuck() { return this.level * this.adj.factor; },
   get progress() { return this.total > 0 ? this.level / this.total : 1; },
   /** Start the snowfall again from an empty stake. */
-  replay() { this.level = 0; this.playing = this.total > 0; this.version++; emit('play'); },
+  replay() { this.level = 0; this.playing = this.total > 0; this.version++; emit('play'); wake(); },
   showFull() { this.level = this.total; this.playing = false; this.version++; emit('play'); },
   step(dt) {
     if (!this.playing) return;
     this.level = Math.min(this.total, this.level + dt * RATE_IN_PER_MIN / 60);
     if (this.level >= this.total) { this.playing = false; emit('play'); }
   },
+  /** Midnight has passed on a page left open: start the outlook from the new today, keeping the picked day if it is still in it. */
+  rollDay() {
+    if (this.days[0].date === todayISO()) return false;
+    const picked = this.f.date;
+    this.days = load();
+    this.dayIndex = Math.max(0, this.days.findIndex(d => d.date === picked));
+    /*<LINKED>*/if (this.outlook) return this.linkModel(this.outlook);/*</LINKED>*/
+    this._commit(false);
+    return true;
+  },
+  terrain,
+  mountain: null,                                     // once it is running: { frame(dt), moving() }, from glue.js
+  clearing: () => wipe.clearing,
   /*<LINKED>*/
+  outlook: null,                                      // the last outlook taken, kept so a new day can be cut from it
   /** Take a whole outlook from the network: { model, issued, stale, sanity, days: [{ date, total, chance, windMph, windDir, hiF, loF, rainIn }] }.
    *  Days are matched by date; a day the outlook does not cover is zeroed and flagged rather than left on demo numbers. */
   linkModel(outlook) {
     if (!outlook || !Array.isArray(outlook.days) || !outlook.days.length) return false;
     const { days, ...info } = outlook, byDate = new Map(days.map(d => [d.date, d]));
-    this.model = info;
+    this.outlook = outlook; this.model = info;
     // snow already on the ground: every day of the season before today, from the server's accuracy record
     info.season = seasonSoFar(info.record, this.days[0].date);   // read back by the docs' season panel
     if (info.season) this.startSnowpack = clamp(info.season.inches, 0, 600);
@@ -169,13 +204,15 @@ const SS = {
   tuckermanAdjust, TUCK,
 };
 function emit(kind) { listeners.forEach(fn => fn(kind)); }
+function wake() { if (!clock.running) { clock.running = true; requestAnimationFrame(tick); } }
 window.SummitStake = SS;
 
 /*<LINKED>*/
 // ---------------------------------------------------------------------
 // Model link. Integration/RunSummitStake.py serves this page with the neural network's outlook written in where the
 // marker below sits, so the page opens on the model's numbers. Opened straight from disk the marker stays null and the
-// demo days run instead, tagged TEST DATA. An open page re-reads api/outlook every 15 minutes to pick up the server's daily run.
+// demo days run instead, tagged TEST DATA. An open page asks api/status (1 KB) for news every 15 minutes and whenever someone comes
+// back to it, and fetches the outlook again only when there is some: a new run, a failed one, or a new report from NOAA.
 // ---------------------------------------------------------------------
 // The season so far, summed the way Integration/SnowfallAccuracy.py sums it: each day before `before` counts NOAA's report once it has
 // posted, otherwise the newest prediction made for it (the last in its history), otherwise nothing. Summed in mm, shown in inches
@@ -194,15 +231,18 @@ function seasonSoFar(record, before) {
 }
 const MODEL_OUTLOOK = /*__MODEL_OUTLOOK__*/null;
 if (MODEL_OUTLOOK) SS.linkModel(MODEL_OUTLOOK);
+const newsIn = o => { const n = o.noaa || {}; return [o.issued, !!o.stale, n.through, n.waiting, n.lastSync && n.lastSync.at].join('|'); };
+const SERVED = /^https?:$/.test(location.protocol);
+let checkedAt = 0, nextRun = null;
 async function refreshModel() {
+  checkedAt = Date.now();
   try {
-    const r = await fetch('api/outlook', { cache: 'no-store' });
-    if (!r.ok) return;
-    const o = await r.json();
-    if (!SS.model || o.issued !== SS.model.issued || !!o.stale !== !!SS.model.stale) SS.linkModel(o);
+    const ask = async path => { const r = await fetch(path, { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return r.json(); };
+    const status = await ask('api/status');
+    nextRun = status.nextRun || null;
+    if (!SS.model || newsIn(status) !== newsIn(SS.model)) SS.linkModel(await ask('api/outlook')); else syncRunLine();
   } catch (e) { /* the server has stopped: keep what is on screen */ }
 }
-if (/^https?:$/.test(location.protocol)) setInterval(refreshModel, 15 * 60 * 1000);
 /*</LINKED>*/
 
 const fmtDate = (iso, opts) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-US', opts); };
@@ -212,29 +252,160 @@ const dir8 = deg => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round((((d
 // ---------------------------------------------------------------------
 // Router (#/home, #/mountain, #/slabs, #/docs) and the bench drawer
 // ---------------------------------------------------------------------
-const PAGES = ['home', 'mountain', 'slabs', 'docs'];
-let page = 'home';
+const PAGES = ['home', 'mountain', 'slabs', 'docs', 'lost'];
+const TITLES = { home: 'Summit Stake · Mount Washington daily snowfall', mountain: 'The Mountain · Summit Stake', slabs: 'Slabs · Summit Stake',
+  docs: 'Docs · Summit Stake', lost: 'Trail closed · Summit Stake' };
+let page = 'home', scrollTarget = null;
+function wantedPage() {
+  const name = (location.hash.match(/^#\/?([^?#]*)/) || [])[1] || '';
+  if (name === '' || name === 'home') return 'home';
+  if (name === 'planner' || name === 'avalanche') return 'slabs';   // earlier Stage 3 addresses
+  return PAGES.includes(name) && name !== 'lost' ? name : 'lost';
+}
 function route() {
-  let want = (location.hash.match(/^#\/(\w+)/) || [])[1];
-  if (want === 'planner' || want === 'avalanche') want = 'slabs';   // earlier Stage 3 addresses
-  const next = PAGES.includes(want) ? want : 'home';
+  if (wipe.busy) return;                                          // plow() reads the address again under full cover and once it is done
+  if (!route.ran || wantedPage() === page || REDUCED || document.hidden) showPage(wantedPage()); else plow();
+}
+/** Swap the page. Returns a promise when the page has something to load first, so the plow can wait for it a moment. */
+function showPage(next) {
   const changed = next !== page; page = next;
   for (const p of PAGES) $('page-' + p).hidden = p !== page;
   document.querySelectorAll('.trails a').forEach(a => a.dataset.page === page ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   document.body.dataset.page = page;
-  document.title = { home: 'Summit Stake · Mount Washington daily snowfall', mountain: 'The Mountain · Summit Stake', slabs: 'Slabs · Summit Stake', docs: 'Docs · Summit Stake' }[page];
-  if (changed) window.scrollTo(0, 0);
-  if (page === 'home') requestAnimationFrame(layoutAll);
-  if (page === 'slabs') requestAnimationFrame(layoutAvy);
+  document.title = TITLES[page];
+  if (scrollTarget && $(scrollTarget)) { $(scrollTarget).scrollIntoView(); scrollTarget = null; }
+  else if (changed) window.scrollTo(0, 0);
+  layoutAll(); layoutAvy();                                       // each lays out only its own page
+  if (page === 'lost') startContinue(); else clearInterval(startContinue.timer);
   if (changed || !route.ran) typeDialogs(); route.ran = true;
+  if (page === 'mountain') emit('open');                          // its snow falls again each time it is opened
+  wake();
+  return page === 'mountain' ? loadMountain() : null;
 }
 window.addEventListener('hashchange', route);
+// a link that names a spot on another page (data-to): go there, then scroll to it
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[data-to]'); if (!a) return;
+  scrollTarget = a.dataset.to;
+  if (location.hash === a.getAttribute('href')) { e.preventDefault(); $(scrollTarget).scrollIntoView(); scrollTarget = null; }
+});
+
+// ---------- changing page: a plow shoves a bank of snow across the screen. The page swaps once the snow covers it, then the
+// blade follows the bank through and leaves the new page cleared, with a few crumbs behind. It pushes right toward a later
+// tab and left toward an earlier one. The nav stays on top; the whole trip takes about 0.85 s ----------
+const PUSH_MS = 390, CLEAR_MS = 460, HOLD_MS = 700;      // cover, uncover, and the longest to wait under the snow for a page that is still loading
+const SNOW_TONES = ['#7fa0b8', '#a9c7da', '#cddfea', '#e2eef5', '#ffffff'];
+const BLADE = [['#0b1a1f', 1], ['#8f2e14', 3], ['#c8371b', 4], ['#ec6a3e', 1], ['stripe', 4], ['#0b1a1f', 1]], BLADE_W = 14;   // colour, width: back to front
+const wipe = { cv: null, art: null, scene: null, busy: false, clearing: null };
+const easeNoise = (y, cell, s) => { const v = y / cell, j = Math.floor(v), f = v - j, g = f * f * (3 - 2 * f); return hash(j, 0, s) * (1 - g) + hash(j + 1, 0, s) * g; };
+function snowball(r, contrast = 1) {                      // one clump of snow, lit from the upper left
+  const cv = document.createElement('canvas'), c = cv.getContext('2d'); cv.width = cv.height = 2 * r + 1;
+  for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
+    if (x * x + y * y > (r + 0.35) ** 2 * (0.86 + 0.28 * hash(Math.round(Math.atan2(y, x) * 2.2), r, 9))) continue;     // a slightly lumpy outline
+    const lit = (contrast < 1 ? 2.75 : 2.5) - (x * 0.62 + y * 0.78) / (r + 0.5) * 2.1 * contrast;
+    c.fillStyle = SNOW_TONES[clamp(Math.floor(lit + bay(x + r, y + r)), 0, 4)]; c.fillRect(x + r, y + r, 1, 1);
+  }
+  return cv;
+}
+function wipeArt() {                                      // drawn once, on the first page change
+  const T = 144, tile = document.createElement('canvas'), c = tile.getContext('2d'); tile.width = tile.height = T;
+  c.fillStyle = SNOW_TONES[2]; c.fillRect(0, 0, T, T);
+  const soft = [5, 7, 9, 12, 16].map(r => snowball(r, 0.55)), N = 300;     // churned snow: soft clumps over one another, on a tile that wraps
+  for (let i = 0; i < N; i++) {
+    const b = soft[Math.min(4, Math.floor((1 - i / N) * 3 + hash(i, 1, 31) * 2.2))], r = b.width >> 1, x = Math.round(hash(i, 2, 31) * T), y = Math.round(hash(i, 3, 31) * T);
+    for (const dx of [-T, 0, T]) for (const dy of [-T, 0, T]) c.drawImage(b, x + dx - r, y + dy - r);
+  }
+  return { tile, balls: [4, 6, 8, 11, 14].map(r => snowball(r)), loose: [1, 2, 3].map(r => snowball(r)) };
+}
+function wipeScene(cols, rows) {                          // the bank for this screen size
+  const lean = Math.round(Math.min(cols * 0.2, rows * 0.34)), n = Math.round(rows / 2.6);
+  const bank = Array.from({ length: n }, (_, i) => {      // clumps along the front: the big ones low, the small ones at the lip
+    const y = (i + hash(i, 1, 3)) / n * (rows + 16) - 8, k = hash(i, 2, 3);
+    return { y, s: Math.min(4, Math.floor(k * 3.2 + y / rows * 1.9)), dx: (k < 0.3 ? 5 : 0) - hash(i, 3, 3) * 15, ph: hash(i, 4, 3) };
+  }).sort((a, b) => b.dx - a.dx);
+  const spray = Array.from({ length: n }, (_, i) => { const k = hash(i, 5, 5);
+    return { y: hash(i, 1, 5) * rows, ph: hash(i, 2, 5), far: 10 + hash(i, 3, 5) ** 2 * 60, up: 5 + hash(i, 4, 5) * 22, s: k < 0.18 ? 2 : k < 0.5 ? 1 : 0 }; });
+  return { cols, rows, bank, spray, reach: lean + 26, base: y => lean * Math.pow(Math.max(0, y) / rows, 1.5) };   // base: the foot of the bank runs ahead of its top
+}
+function drawPush(g, sc, t, clearing) {
+  const { cols, rows, base, reach } = sc, { tile, balls, loose } = wipe.art, end = cols + 16;
+  const X = Math.round(clearing ? -reach + t * (cols + reach + 60) : -reach + t * (end + reach));
+  const at = (b, x, y) => { if (x > -30 && x < cols + 4) g.drawImage(b, Math.round(x), Math.round(y)); };
+  g.clearRect(0, 0, cols, rows);
+  const snow = g.createPattern(tile, 'repeat'); snow.setTransform(new DOMMatrix([1, 0, 0, 1, clearing ? end + X + reach : X, 0])); g.fillStyle = snow;
+  g.beginPath();
+  if (!clearing) {
+    if (t >= 1) { g.fillRect(0, 0, cols, rows); return; }
+    for (const p of sc.spray) { const q = (p.ph + t * 2.6) % 1; at(loose[p.s], X + base(p.y) + 4 + p.far * q, p.y - p.up * 4 * q * (1 - q) + q * 10); }     // thrown ahead
+    for (const p of sc.bank) { const q = (p.ph + t * 2.2) % 1, b = balls[p.s], r = b.width >> 1; at(b, X + base(p.y) + p.dx + Math.sin(q * 6.28) * 2.5 - r, p.y + q * 7 - r); }   // rolling
+    for (let y = 0; y < rows; y++) { const e = Math.round(X + base(y) - 11 + 4 * easeNoise(y, 9, 7)); if (e > 0) g.rect(0, y, e, 1); }
+    g.fill();
+  } else {
+    for (let y = 0; y < rows; y++) { const e = Math.max(0, Math.round(X + base(y))); if (e < cols) g.rect(e, y, cols - e, 1); }
+    g.fill();
+    for (let y = 0; y < rows; y++) {
+      const b = Math.round(base(y)), stripe = (y + b >> 3) % 2 ? '#c8371b' : '#f2b636'; let x = X + b - BLADE_W;
+      if (x > cols || x < -BLADE_W) continue;
+      for (const [c, w] of BLADE) { g.fillStyle = c === 'stripe' ? stripe : c; g.fillRect(x, y, w, 1); x += w; }
+    }
+    for (const p of sc.spray) { const q = (p.ph + t * 2.2) % 1; if (q < 0.9) at(loose[Math.max(0, p.s - (q > 0.6 ? 1 : 0))], X + base(p.y) - BLADE_W - 4 - p.far * q, p.y + q * q * 24); }   // crumbs
+  }
+}
+const nextFrame = () => new Promise(requestAnimationFrame), pause = ms => new Promise(done => setTimeout(done, ms));
+async function sweep(ms, draw) { const t0 = await nextFrame(); for (let t = 0; t < 1;) { t = Math.min((await nextFrame() - t0) / ms, 1); draw(t); } }
+async function plow() {
+  wipe.busy = true;
+  if (!wipe.cv) { wipe.cv = document.createElement('canvas'); wipe.cv.id = 'wipe'; wipe.cv.setAttribute('aria-hidden', 'true'); document.body.append(wipe.cv); wipe.art = wipeArt(); }
+  const cv = wipe.cv, g = cv.getContext('2d');
+  while (wantedPage() !== page) {
+    const cols = Math.ceil(innerWidth / K), rows = Math.ceil(innerHeight / K);
+    if (!wipe.scene || wipe.scene.cols !== cols || wipe.scene.rows !== rows) wipe.scene = wipeScene(cols, rows);
+    cv.width = cols; cv.height = rows; cv.style.width = cols * K + 'px'; cv.style.height = rows * K + 'px';
+    cv.style.transform = PAGES.indexOf(wantedPage()) < PAGES.indexOf(page) ? 'scaleX(-1)' : '';
+    cv.hidden = false;
+    await sweep(PUSH_MS, t => drawPush(g, wipe.scene, t, false));
+    while (wantedPage() !== page) await Promise.race([showPage(wantedPage()), pause(HOLD_MS)]);      // under full cover; pressed again meanwhile: the latest page wins
+    await nextFrame(); await nextFrame();                  // let the new page lay out before the blade starts moving
+    wipe.clearing = sweep(CLEAR_MS, t => drawPush(g, wipe.scene, t, true));
+    await wipe.clearing; wipe.clearing = null;
+  }
+  cv.hidden = true; wipe.busy = false;
+}
+
+// ---------- the 3D mountain: three.js is fetched and the scene built the first time the page is opened, never for the other pages ----------
+let mountain = null;
+function loadMountain() {
+  if (mountain) return mountain;
+  const slow = setTimeout(() => { $('loadHelp').hidden = false; }, 9000);
+  mountain = startMountain().then(() => { $('loading').classList.add('hide'); wake(); }, err => {
+    console.error('mountain', err);
+    $('loadSay').textContent = "THE MOUNTAIN DIDN'T LOAD"; $('loadSay').classList.remove('blink');
+    $('loadHelp').hidden = false; $('loadRetry').hidden = false;
+  }).finally(() => clearTimeout(slow));
+  return mountain;
+}
+$('loadRetry').onclick = () => location.reload();                  // browsers remember a failed import until the page is reloaded
+// a pointer heading for the Mountain tab is head start enough to fetch three.js
+document.querySelectorAll('a[href="#/mountain"]').forEach(a => { for (const e of ['pointerenter', 'touchstart', 'focus']) a.addEventListener(e, () => { import('three').catch(() => {}); }, { once: true, passive: true }); });
+
+// ---------- trail closed: an arcade continue screen that counts down and goes home ----------
+function startContinue() {
+  clearInterval(startContinue.timer);
+  $('lostWhere').textContent = decodeURIComponent(location.hash || '#');
+  let n = 9; $('lostCount').textContent = n;
+  startContinue.timer = setInterval(() => {
+    if (--n > 0) { $('lostCount').textContent = n; return; }
+    clearInterval(startContinue.timer); $('lostCount').textContent = '0'; location.hash = '#/home';
+  }, 1000);
+}
 
 /*<BENCH>*/const wide = () => innerWidth > 1300;/*</BENCH>*/
 // One game pixel, in CSS px. The canvas and every UI border, bevel and Jersey heading use it.
 let K = 3;
 function setPixelScale() {
-  K = clamp(Math.round((innerHeight - 72) / 250), 3, 5);            // never 2: below 3 the type hierarchy inverts
+  const k = clamp(Math.round((innerHeight - 72) / 250), 3, 5);     // never 2: below 3 the type hierarchy inverts
+  if (k === K && setPixelScale.ran) { fitTopbar(); return; }
+  K = k; setPixelScale.ran = true;
   document.documentElement.style.setProperty('--p', K + 'px');
   document.querySelectorAll('[data-pixel]').forEach(el => { el.innerHTML = pixelSVG(ICONS[el.dataset.pixel], K); });
   document.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = pixelSVG(ICONS[el.dataset.icon], K); });
@@ -250,13 +421,12 @@ function fitTopbar() {                                             // four trail
   const side = Math.max(span(q('.brand')), span(q('.bar-right')));   // what each side needs, not the column it stretches to
   if (2 * side + q('.trails').scrollWidth + 2 * gap + padX > bar.clientWidth) bar.classList.add('tight');
 }
-if (document.fonts) document.fonts.ready.then(fitTopbar);           // the pixel fonts change every width once they load
+window.pixelFonts.then(() => { fitTopbar(); queueLayout(); });      // the pixel fonts change every width once they load
 /*<BENCH>*/
 function setBench(open) {
   if (wide()) { $('shell').classList.toggle('bench-closed', !open); document.body.classList.remove('bench-open'); }
   else document.body.classList.toggle('bench-open', open);
   $('benchToggle').setAttribute('aria-expanded', String(open));
-  setTimeout(layoutAll, 360);
 }
 const benchIsOpen = () => wide() ? !$('shell').classList.contains('bench-closed') : document.body.classList.contains('bench-open');
 $('benchToggle').onclick = () => setBench(!benchIsOpen());
@@ -310,15 +480,15 @@ $('bClearAll').onclick = () => SS.setOutlook(SS.days.map(() => ({ total: 0 })));
 $('replay').onclick = () => SS.replay();
 
 // ---------------------------------------------------------------------
-// The 7-day outlook. Three ways to change the day in view: the strip on Home, the DAY stepper on the
-// Mountain, and the calendar in the bench. All of them call SS.selectDay.
+// The 7-day outlook. Two ways to change the day in view: the strip on Home and the calendar in the bench.
+// Both call SS.selectDay. The Mountain ignores it and always shows today (glue.js).
 // ---------------------------------------------------------------------
 const WD = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const weekday = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).getDay(); };
 const relDay = i => i === 0 ? 'TODAY' : i === 1 ? 'TOMORROW' : `IN ${i} DAYS`;
 const mk = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
-function dayCells(host, cls, html, cols) {
-  const cells = SS.days.map((d, i) => { const b = mk('button', cls, html(d)); b.type = 'button'; b.onclick = () => SS.selectDay(i); host.append(b); return b; });
+function dayCells(host, cls, html, cols) {                 // the dates go in with each sync: they move on at midnight
+  const cells = SS.days.map((_, i) => { const b = mk('button', cls, html); b.type = 'button'; b.onclick = () => SS.selectDay(i); host.append(b); return b; });
   host.addEventListener('keydown', e => {                    // arrow keys walk the days and keep focus on the picked one
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols, ArrowDown: cols }[e.key];
     if (!step || !e.target.closest('button')) return;
@@ -326,10 +496,10 @@ function dayCells(host, cls, html, cols) {
   });
   return cells;
 }
-const homeCells = dayCells($('oDays'), 'od', d => `<s><i></i></s><b>${WD[weekday(d.date)]}</b>`, 0);
+const homeCells = dayCells($('oDays'), 'od', '<s><i></i></s><b></b>', 0);
 /*<BENCH>*/
-SS.days.forEach(d => $('bDays').append(mk('span', 'wh', WD[weekday(d.date)])));
-const benchCells = dayCells($('bDays'), 'bd', d => `<b>${+d.date.slice(8)}</b><span></span>`, 7);
+const benchHeads = SS.days.map(() => { const h = mk('span', 'wh'); $('bDays').append(h); return h; });
+const benchCells = dayCells($('bDays'), 'bd', '<b></b><span></span>', 7);
 /*</BENCH>*/
 const step = d => () => SS.selectDay(SS.dayIndex + d);
 for (const [prev, next] of [['oPrev', 'oNext']/*<BENCH>*/, ['dPrev', 'dNext']/*</BENCH>*/]) { $(prev).onclick = step(-1); $(next).onclick = step(1); }
@@ -338,9 +508,11 @@ function syncOutlook() {
   SS.days.forEach((d, i) => {
     const on = String(i === i0), snow = d.total > 0, lab = `${shortDate(d.date)}: ${snow ? d.total.toFixed(1) + ' INCHES' : 'NO SNOW'}`;
     const h = homeCells[i];
+    h.querySelector('b').textContent = WD[weekday(d.date)];
     h.setAttribute('aria-pressed', on); h.setAttribute('aria-label', lab); h.title = lab; h.classList.toggle('dry', !snow); h.classList.toggle('today', i === 0);
     h.querySelector('i').style.height = snow ? Math.max(14, d.total / top * 100) + '%' : '';
     /*<BENCH>*/const c = benchCells[i];
+    benchHeads[i].textContent = WD[weekday(d.date)]; c.querySelector('b').textContent = +d.date.slice(8);
     c.setAttribute('aria-pressed', on); c.setAttribute('aria-label', lab); c.classList.toggle('dry', !snow); c.classList.toggle('today', i === 0);
     c.querySelector('span').textContent = snow ? d.total.toFixed(1) : '-';/*</BENCH>*/
   });
@@ -365,6 +537,15 @@ function syncModelLink() {
   hl.title = `${md.file || 'model'} (${md.architecture || '?'}, dropout ${md.dropout}, ${md.fitValidationSplit || '?'} fit-validation years), forecast issued ${when}`
     + (m.stale ? '. The server could not get a newer one.' : '')
     + (s && s.worstDeviation > s.warnThreshold ? `. Input check: ${s.suspectFeatures.join(', ')} sit up to ${s.worstDeviation} deviations from the training data.` : '');
+  syncRunLine();
+}
+// the credits' run line: the model file, when it last ran, and when the server says the next run is (00 UTC until it has said)
+function syncRunLine() {
+  const m = SS.model, line = $('runLine'); if (!line || !m || !m.issued) return;
+  const local = (d, o) => d.toLocaleString('en-US', o).toUpperCase();
+  const last = new Date(m.issued), now = new Date(), next = nextRun ? new Date(nextRun) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+  line.innerHTML = `MODEL <b>${(m.model && m.model.label) || '?'}</b><br>RAN ${local(last, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`
+    + (m.stale ? ' (OLD)' : '') + ` · NEXT ${local(next, { hour: 'numeric', minute: '2-digit' })}`;
 }
 SS.on(kind => { if (kind === 'model') syncModelLink(); });
 /*</LINKED>*/
@@ -481,16 +662,17 @@ function drawSky(ov, sk = DAYSKY) {
       buf[y * IW + x] = f > bay(x, y) ? pal[s + 1] : pal[s];
     }
   }
-  if (sk.night > 0 && ov < 0.5) {                                         // stars: fixed, a few twinkling, more as the night deepens
-    const N = Math.round(IW * IH / 700);
-    for (let i = 0; i < N; i++) {
-      if (hash(i, 3, 41) > sk.night) continue;
-      const x = Math.floor(hash(i, 1, 41) * IW), y = Math.floor(hash(i, 2, 41) * IH * 0.6);
-      const tw = REDUCED ? 1 : Math.sin(tSec * (0.8 + hash(i, 4, 41) * 2.2) + i);
-      if (tw < -0.55) continue;
-      px(x, y, hash(i, 5, 41) < 0.35 ? P.rime1 : P.cream);
-      if (hash(i, 6, 41) < 0.07 && tw > 0.6) { px(x - 1, y, P.nig5); px(x + 1, y, P.nig5); px(x, y - 1, P.nig5); px(x, y + 1, P.nig5); }
-    }
+}
+function drawStars(ov, sk) {                                               // fixed, a few twinkling, more as the night deepens
+  if (sk.night <= 0 || ov >= 0.5) return;
+  const N = Math.round(IW * IH / 700);
+  for (let i = 0; i < N; i++) {
+    if (hash(i, 3, 41) > sk.night) continue;
+    const x = Math.floor(hash(i, 1, 41) * IW), y = Math.floor(hash(i, 2, 41) * IH * 0.6);
+    const tw = REDUCED ? 1 : Math.sin(tSec * (0.8 + hash(i, 4, 41) * 2.2) + i);
+    if (tw < -0.55) continue;
+    px(x, y, hash(i, 5, 41) < 0.35 ? P.rime1 : P.cream);
+    if (hash(i, 6, 41) < 0.07 && tw > 0.6) { px(x - 1, y, P.nig5); px(x + 1, y, P.nig5); px(x, y - 1, P.nig5); px(x, y + 1, P.nig5); }
   }
 }
 function drawSun(ov, sk) {
@@ -787,22 +969,50 @@ function drawFlakes(dt, intensity, windMph, windDir, Ls, Lt) {
   }
 }
 
+// Most of the scene holds still, so it is kept in three layers that are only redrawn when something in them changes: the sky;
+// the land (ridges, ground, stakes), clear above the skyline; and the land again with the day's snow on it. Each frame lays
+// the snowy land over the sky and draws just what moves: stars, clouds, sun and moon, sparkles, flakes and the tags.
+const layers = { sky: null, land: null, snow: null, skyKey: '', landKey: '', snowKey: '', solid: 0 };
+function onLayer(layer, draw) { const screen = buf; buf = layer; draw(); buf = screen; }
+const dither = v => Math.ceil(v * 16 - 0.5);                                   // how many of the 16 dither steps v is past: between steps the art is the same
+function syncLayers(ov, sk, Ls, Lt) {
+  const L = layers, skyKey = `${skyAt}|${dither(ov)}`, landKey = `${mx}|${dither(ov * 0.45)}|${ov > 0.1}|${STAKE_IN}`;
+  if (L.skyKey !== skyKey) { L.skyKey = skyKey; onLayer(L.sky, () => drawSky(ov, sk)); }
+  if (L.landKey !== landKey) {
+    L.landKey = landKey; L.snowKey = ''; L.land.fill(0);
+    onLayer(L.land, () => {
+      drawRidges(ov); drawGround();
+      drawStake(xS, STAKE_DEF.S); drawStake(xT, STAKE_DEF.T);
+      for (const xc of [xS, xT]) { rect(xc - 14, G, 30, 2, P.paint1); rect(xc - 14, G + 2, 30, 1, P.ink); }   // the cleared snow boards
+    });
+  }
+  const snowKey = `${Math.round(Ls * 50)}|${Math.round(Lt * 50)}|${SS.playing}`;     // while it piles up, every 0.02 in
+  if (L.snowKey !== snowKey) {
+    L.snowKey = snowKey; L.snow.set(L.land);
+    onLayer(L.snow, () => {
+      drawSnow(Ls, Lt);
+      drawCap(xS, Ls, 3); drawCap(xT, Lt, 4);
+      drawRime(xS, STAKE_DEF.S.rimeK * (0.55 + 0.45 * Math.min(1, Ls / 6)), 8, surfTop[clamp(xS - 10, 0, IW - 1)]);
+      drawRime(xT, STAKE_DEF.T.rimeK * (0.5 + 0.5 * Math.min(1, Lt / 8)), 20, surfTop[clamp(xT - 10, 0, IW - 1)]);
+      drawBoulders(Math.max(Ls, Lt));
+    });
+    L.solid = (Math.floor(L.snow.lastIndexOf(0) / IW) + 1) * IW;               // from this row down the land covers everything
+  }
+}
+const SHADED = new Set([P.snow1, P.snow2, P.snow3]);
 function renderScene(dt, Ls, Lt, snowingNow, rate, ov) {
   const f = SS.f, m = Math.max(Ls, Lt);
   if (tSec - skyAt > 20) { skyNow = skyState(new Date()); skyAt = tSec; }      // the sky moves slowly: check the clock every 20 s
-  const sk = skyNow;
-  drawSky(ov, sk); drawClouds(ov, -Math.sin(f.windDir * Math.PI / 180) * f.windMph / 45, sk); drawSun(ov, sk); drawMoon(ov, sk); drawRidges(ov); drawGround();
-  drawStake(xS, STAKE_DEF.S); drawStake(xT, STAKE_DEF.T);
-  for (const xc of [xS, xT]) { rect(xc - 14, G, 30, 2, P.paint1); rect(xc - 14, G + 2, 30, 1, P.ink); }   // the cleared snow boards
-  drawSnow(Ls, Lt);
-  drawCap(xS, Ls, 3); drawCap(xT, Lt, 4);
-  drawRime(xS, STAKE_DEF.S.rimeK * (0.55 + 0.45 * Math.min(1, Ls / 6)), 8, surfTop[clamp(xS - 10, 0, IW - 1)]);
-  drawRime(xT, STAKE_DEF.T.rimeK * (0.5 + 0.5 * Math.min(1, Lt / 8)), 20, surfTop[clamp(xT - 10, 0, IW - 1)]);
+  const sk = skyNow, { sky, snow } = layers;
+  syncLayers(ov, sk, Ls, Lt);
+  buf.set(sky.subarray(0, layers.solid));
+  drawStars(ov, sk); drawClouds(ov, -Math.sin(f.windDir * Math.PI / 180) * f.windMph / 45, sk); drawSun(ov, sk); drawMoon(ov, sk);
+  for (let i = 0; i < layers.solid; i++) if (snow[i]) buf[i] = snow[i];
+  buf.set(snow.subarray(layers.solid), layers.solid);
   if (m > 0.3) for (let i = 0; i < 18; i++) {                                    // sparkles in the shaded snow
     const x = Math.floor(hash(i, 1, 77) * IW), y = surfTop[x] + 4 + Math.floor(hash(i, 2, 77) * 18);
-    if (Math.sin(tSec * 2.4 + i * 1.7) > 0.86 && y < IH) { px(x, y, P.snow0); px(x - 1, y, P.rime1); px(x + 1, y, P.rime1); px(x, y - 1, P.rime1); px(x, y + 1, P.rime1); }
+    if (Math.sin(tSec * 2.4 + i * 1.7) > 0.86 && y < IH && SHADED.has(buf[y * IW + x])) { px(x, y, P.snow0); px(x - 1, y, P.rime1); px(x + 1, y, P.rime1); px(x, y - 1, P.rime1); px(x, y + 1, P.rime1); }
   }
-  drawBoulders(m);
   const intensity = snowingNow ? clamp(0.3 + rate / 1.2, 0.3, 1) : SS.total > 0 ? 0.1 : 0;
   drawFlakes(dt, intensity, f.windMph, f.windDir, Ls, Lt);
   drawWind(Ls, Lt); drawGoal(xS, SS.total, Ls); drawGoal(xT, SS.tuckTotal, Lt); drawTag(xS, Ls); drawTag(xT, Lt);                          // readouts sit on top of the falling snow
@@ -818,13 +1028,17 @@ function setStakeScale() {
 function layoutHero() {
   const r = stage.getBoundingClientRect();
   if (r.width < 10 || r.height < 10) return;
+  const stacked = innerWidth <= 900, hudRight = stacked ? 0 : document.querySelector('.hud').getBoundingClientRect().right - r.left;
+  const fit = [r.width, r.height, K, stacked, Math.ceil(hudRight)].join();
+  if (fit === layoutHero.fit) return;                                       // nothing moved: leave the falling flakes alone
+  layoutHero.fit = fit;
   KC = r.width / K < 170 ? 2 : K;                                           // narrow stage: smaller game pixels so both stakes fit
   stage.style.setProperty('--p', KC + 'px');                               // the CRT lines follow the canvas pixel
   IW = Math.ceil(r.width / KC); IH = Math.ceil(r.height / KC);
   canvas.width = IW; canvas.height = IH;
   canvas.style.width = IW * KC + 'px'; canvas.style.height = IH * KC + 'px';
   img = ctx.createImageData(IW, IH); buf = new Uint32Array(img.data.buffer);
-  const stacked = innerWidth <= 900;
+  for (const k of ['sky', 'land', 'snow']) { layers[k] = new Uint32Array(IW * IH); layers[k + 'Key'] = ''; }
   G = Math.round(IH * 0.88);
   setStakeScale();
   // two stakes, never overlapping and never off the canvas; clear of the score bug when there is room
@@ -832,9 +1046,9 @@ function layoutHero() {
   skyX0 = 0;
   if (stacked) { xS = Math.round(IW * 0.3); xT = Math.round(IW * 0.7); }
   else {
-    const hud = document.querySelector('.hud').getBoundingClientRect(), hudRight = Math.ceil((hud.right - r.left) / KC);
-    skyX0 = clamp(hudRight + 4, 0, IW * 0.6);                                // the sun and moon never pass behind the score cards
-    xS = Math.round(Math.max(IW * 0.55, hudRight + 34));
+    const hudX = Math.ceil(hudRight / KC);
+    skyX0 = clamp(hudX + 4, 0, IW * 0.6);                                    // the sun and moon never pass behind the score cards
+    xS = Math.round(Math.max(IW * 0.55, hudX + 34));
     xT = Math.round(Math.min(Math.max(xS + 92, IW * 0.8), IW - 36));
   }
   if (xT - xS < GAP) { const mid = (xS + xT) / 2; xS = Math.round(mid - GAP / 2); xT = xS + GAP; }
@@ -858,7 +1072,6 @@ const ICONS = {
   ddiamond: ['...WW......WW...', '..WKKW....WKKW..', '.WKKKKW..WKKKKW.', 'WKKKKKKWWKKKKKKW', 'WKKKKKKWWKKKKKKW', '.WKKKKW..WKKKKW.', '..WKKW....WKKW..', '...WW......WW...'],
   play: ['C...', 'CC..', 'CCC.', 'CCCC', 'CCC.', 'CC..', 'C...'],
   left: ['...C', '..CC', '.CCC', 'CCCC', '.CCC', '..CC', '...C'],
-  pause: ['CC.CC', 'CC.CC', 'CC.CC', 'CC.CC', 'CC.CC', 'CC.CC', 'CC.CC'],
   plus: ['..C..', '..C..', 'CCCCC', '..C..', '..C..'],
   minus: ['.....', '.....', 'CCCCC', '.....', '.....'],
   close: ['C...C', '.C.C.', '..C..', '.C.C.', 'C...C'],
@@ -932,7 +1145,7 @@ function drawThumb(t, prof, lo, hi, frac, bowl) {
 }
 let thumbKey = '';
 function updateThumbs() {
-  const key = SS.progress.toFixed(3) + SS.version;
+  const key = SS.progress.toFixed(2) + SS.version;
   if (key === thumbKey) return; thumbKey = key;
   const p0 = SKYLINE.layers[0], i0 = Math.floor(p0.length * 0.2), i1 = Math.ceil(p0.length * 0.8);
   drawThumb(thumbs[0], p0.slice(i0, i1), 700, 2350, SS.progress, false);   // headroom above the peak for its stake
@@ -944,16 +1157,17 @@ function updateHero(dt) {
   tSec += dt; mx = REDUCED ? 0 : Math.round(-mouseX * 10);               // ridges slide a few game pixels with the pointer
   const snowingNow = SS.playing, rate = RATE_IN_PER_MIN * 60 / 12;        // 10 in/min is a blizzard: render it as one
   overcast += ((snowingNow ? 0.75 : 0) - overcast) * Math.min(dt * 1.4, 1);
-  if (page === 'home' && buf && !document.hidden) renderScene(dt, Ls, Lt, snowingNow, rate, overcast);
-  updateThumbs();
+  if (page === 'home' && buf) { renderScene(dt, Ls, Lt, snowingNow, rate, overcast); updateThumbs(); }
   setText('scoreS', pad(SS.total)); setText('scoreT', pad(SS.tuckTotal));       // the day's projection, shown from the first frame
-  $('barS').style.width = $('barT').style.width = (SS.progress * 100) + '%';
+  const done = (SS.progress * 100).toFixed(1) + '%';
+  if (lastHud.bars !== done) lastHud.bars = $('barS').style.width = $('barT').style.width = done;
   setText('tuckFactor', 'x' + SS.adj.factor.toFixed(2));
   setText('statusChip', SS.total <= 0 ? (SS.dayIndex ? 'NO SNOW' : 'NO SNOW TODAY') : 'FINAL'); $('statusChip').hidden = SS.playing;   // no tag while the snow is falling
   /*<BENCH>*/setText('bSoFar', Ls.toFixed(1)); setText('bStatus', SS.total <= 0 ? 'DRY' : SS.playing ? 'SNOWING' : 'FINAL');/*</BENCH>*/
 }
 
-// ---------- RPG dialog boxes: the page intro types itself out; a click finishes it ----------
+// ---------- RPG dialog boxes: the page intro types itself out; a click finishes it. The words still to come are there but
+// clear, so the box is full size from the start and nothing below it moves ----------
 const dialogs = [...document.querySelectorAll('.dialog')].map(el => { const p = el.querySelector('p'); return { el, p, text: p.textContent, timer: 0 }; });
 function typeDialogs() {
   for (const d of dialogs) {
@@ -961,15 +1175,21 @@ function typeDialogs() {
     if (d.el.closest('.page').hidden) continue;
     const finish = () => { clearInterval(d.timer); d.p.textContent = d.text; d.el.classList.add('done'); };
     if (REDUCED) { finish(); continue; }
-    let n = 0; d.el.classList.remove('done'); d.p.textContent = '';
-    d.timer = setInterval(() => { n += 2; d.p.textContent = d.text.slice(0, n); if (n >= d.text.length) finish(); }, 50);   // about 40 characters a second
+    let n = 0; d.el.classList.remove('done');
+    const typed = document.createTextNode(''), rest = mk('span', 'untyped'); rest.textContent = d.text; d.p.replaceChildren(typed, rest);
+    d.timer = setInterval(() => { n += 2; if (n >= d.text.length) finish(); else { typed.data = d.text.slice(0, n); rest.textContent = d.text.slice(n); } }, 50);   // about 40 characters a second
     d.el.onclick = finish;
   }
 }
 
 function layoutAll() { if (page !== 'home') return; layoutHero(); updateHero(0); }
-addEventListener('resize', () => { /*<BENCH>*/if (!wide()) document.body.classList.remove('bench-open'); /*</BENCH>*/setPixelScale(); layoutAll(); layoutAvy(); });
-new ResizeObserver(() => layoutAll()).observe(stage);
+let layoutQueued = false;
+function queueLayout() {                              // the window, the stage and the map can all report one resize: lay out once for it
+  if (layoutQueued) return; layoutQueued = true;
+  requestAnimationFrame(() => { layoutQueued = false; layoutAll(); layoutAvy(); });
+}
+addEventListener('resize', () => { /*<BENCH>*/if (!wide()) document.body.classList.remove('bench-open'); /*</BENCH>*/setPixelScale(); queueLayout(); });
+new ResizeObserver(queueLayout).observe(stage);
 
 /*__STAGE3__*/
 
@@ -979,7 +1199,7 @@ new ResizeObserver(() => layoutAll()).observe(stage);
 SS.on(kind => { if (kind === 'forecast') { /*<BENCH>*/syncBench(); /*</BENCH>*/syncOutlook(); syncAvy(); if (buf) setStakeScale(); } });
 /*<LINKED>*/syncModelLink();/*</LINKED>*/
 setPixelScale();
-SS.setForecast({}, { persist: false });
+SS._commit(false);
 /*<LINKED>*/
 // ---------------------------------------------------------------------
 // DOCS: forecast vs. what fell. The server's snowfall accuracy record holds every date of the season with every
@@ -1017,7 +1237,7 @@ function renderRecord() {
   if (!recDays.length) {                                  // a brand new server
     btn.disabled = true; btn.innerHTML = '<span class="o-day">NOTHING RECORDED YET</span>'; list.innerHTML = ''; rows.innerHTML = ''; target.innerHTML = '';
     $('recPrev').disabled = $('recNext').disabled = true;
-    note.textContent = 'The record fills as the model runs: every day picks up one more forecast each evening, and a day predicted all week ends up with seven.';
+    note.textContent = 'Fills in as the model runs. Each day gets one more forecast every evening, up to seven.';
     return;
   }
   btn.disabled = false;
@@ -1071,22 +1291,21 @@ function renderRecord() {
 
   const first = history[0], moved = newest.total - first.total;
   const drift = history.length < 2 ? `It was forecast once, ${leadWords(first.leadDays)}.`
-    : `From ${leadWords(first.leadDays)} to ${leadWords(newest.leadDays)}, the forecast moved ${Math.abs(moved).toFixed(1)} in ${moved >= 0 ? 'up' : 'down'}, `
-      + `from ${first.total.toFixed(1)} to ${newest.total.toFixed(1)}, and its chance went ${first.chance}% to ${newest.chance}%. The newest forecast, in red, is the one the rest of the site shows.`;
+    : `It went from ${first.total.toFixed(1)} to ${newest.total.toFixed(1)} in (${first.chance}% to ${newest.chance}% chance) between ${leadWords(first.leadDays)} and ${leadWords(newest.leadDays)}. `
+      + 'The red one is the newest, and the one the rest of the site uses.';
   if (truth != null) {
     // the runs the scores count: made before the day began, and only the first run of each day
     const forecasts = history.filter(run => run.scored);
-    if (!forecasts.length) note.textContent = `NOAA reported ${day.noaaIn.toFixed(1)} in. Every run of this day was made after it began, so none of them is scored.`;
+    if (!forecasts.length) note.textContent = `NOAA measured ${day.noaaIn.toFixed(1)} in. All of these runs came after the day started, so none of them count.`;
     else {
       const last = forecasts[forecasts.length - 1], right = forecasts.filter(run => (run.chance >= 50) === (truth > 0)).length, m = miss(last);
-      note.textContent = `NOAA reported ${day.noaaIn.toFixed(1)} in. The last scored forecast, ${leadWords(last.leadDays)}, said ${last.total.toFixed(1)} in, `
-        + (Math.abs(m) <= 0.05 ? 'right on it. ' : `${Math.abs(m).toFixed(1)} in too ${m > 0 ? 'high' : 'low'}. `)
-        + `Snow or no snow was called right by ${right} of ${forecasts.length} scored forecast${forecasts.length > 1 ? 's' : ''}. `
-        + 'A run made after the day began, or a second run on one day, is shown with its miss in grey but not scored.';
+      note.textContent = `NOAA measured ${day.noaaIn.toFixed(1)} in. The last forecast that counts (${leadWords(last.leadDays)}) said ${last.total.toFixed(1)} in, `
+        + (Math.abs(m) <= 0.05 ? 'dead on. ' : `${Math.abs(m).toFixed(1)} in too ${m > 0 ? 'high' : 'low'}. `)
+        + `${right} of ${forecasts.length} got snow vs. no snow right. Grey misses are late or second runs, which don't count.`;
     }
   } else if (over) {
-    note.textContent = `This day is over. NOAA's report, the record the network learned from, usually posts about a week later; the server asks for it from 3 days after the day, and the day is scored once it posts. ${drift}`;
-  } else note.textContent = `${drift} The day hasn't happened yet, so there is nothing to measure it against.`;
+    note.textContent = `Waiting on NOAA. Their number usually shows up about a week later. ${drift}`;
+  } else note.textContent = `${drift} Nothing to check it against yet.`;
 }
 // step one day earlier or later without opening the list
 function recStep(delta) {
@@ -1135,15 +1354,15 @@ function renderAccuracy() {
   const sc = SS.model && SS.model.scores, info = SS.model && SS.model.model, seen = SS.model && SS.model.noaa;
   const stats = $('accStats'), body = $('accRows'), note = $('accNote');
   const test = info && info.testMaeMm != null
-    ? `In testing on ${info.testYears.join('-')}, the network missed by ${(info.testMaeMm / 25.4).toFixed(2)} in a day and called snow or no snow right ${Math.round(info.accuracy * 100)}% of the time.` : '';
+    ? `On the ${info.testYears.join('-')} test set it was ${(info.testMaeMm / 25.4).toFixed(2)} in off a day, and right about snow vs. no snow ${Math.round(info.accuracy * 100)}% of the time.` : '';
   const tile = (k, v, d) => `<div><span>${k}</span><b>${v}</b><i>${d}</i></div>`;
   if (!sc || !sc.overall) {
     stats.innerHTML = tile('SCORED', '0', 'FORECASTS') + tile('MEAN MISS', '--', 'IN A DAY') + tile('BIAS', '--', 'IN A DAY') + tile('SNOW OR NOT', '--', 'CALLED RIGHT');
     body.innerHTML = ''; $('accTable').hidden = true;
     const firstDay = recDays.length ? recDays[recDays.length - 1].date : null;
-    note.textContent = 'Nothing is scored yet. A forecast is scored once NOAA\'s daily report for its day posts, which runs about a week behind'
-      + (seen && seen.through ? `: NOAA is through ${monDay(seen.through)}` : '')
-      + (firstDay ? `, and the model's first forecast is for ${monDay(firstDay)}.` : '.') + (test ? ' ' + test : '');
+    note.textContent = 'Nothing scored yet. NOAA runs about a week behind'
+      + (seen && seen.through ? ` (they're through ${monDay(seen.through)})` : '')
+      + (firstDay ? ` and the first forecast is for ${monDay(firstDay)}.` : '.') + (test ? ' ' + test : '');
     return;
   }
   const o = sc.overall;
@@ -1154,8 +1373,8 @@ function renderAccuracy() {
   body.innerHTML = sc.byLead.map(row => `<tr><th scope="row">${leadLabel(row.leadDays)}</th><td class="o-hide">${row.n}</td>`
     + `<td class="mb"><i class="bar"><b style="width:${Math.round(row.maeIn / worst * 100)}%"></b></i><span>${row.maeIn.toFixed(2)}</span></td>`
     + `<td>${signed(row.biasIn, 2)}</td><td>${Math.round(row.accuracy * 100)}%</td></tr>`).join('');
-  note.textContent = `Scored against NOAA's daily report for the summit station ${seen ? seen.station : ''}, the record the network learned from. `
-    + `NO SNOW is what forecasting no snow every day would have missed by. Runs made after their day began are not scored, and a second run on one day doesn't count twice. ${test}`;
+  note.textContent = `Checked against NOAA's daily snowfall at the summit (station ${seen ? seen.station : '?'}), the same record the model trained on. `
+    + `NO SNOW is how far off you'd be saying zero every day. Late runs and second runs on a day don't count. ${test}`;
 }
 
 // the season so far, the same sum the map starts from: NOAA's report for every day it has posted, the newest forecast for the few days NOAA
@@ -1167,10 +1386,10 @@ function renderSeason() {
   const days = n => `${n} day${n === 1 ? '' : 's'}`;
   box.innerHTML = `<div class="season-total"><b>${SS.startSnowpack.toFixed(1)} IN</b><span>${monDay(s.start)} - ${monDay(plus(localToday(), -1))}</span></div>`
     + `<ul class="season-rows">`
-    + `<li class="m"><b>${inch(s.noaaIn)}</b><span>NOAA${s.noaaThrough ? ` TO ${monDay(s.noaaThrough)}` : ''}</span><i>${days(s.noaaDays)} of NOAA's daily report for the summit, the record forecasts are scored against</i></li>`
+    + `<li class="m"><b>${inch(s.noaaIn)}</b><span>NOAA${s.noaaThrough ? ` TO ${monDay(s.noaaThrough)}` : ''}</span><i>${days(s.noaaDays)} measured</i></li>`
     + `<li class="p"><b>${inch(s.modelIn)}</b><span>FORECAST${s.modelDates.length ? ` ${span(s.modelDates)}` : ''}</span><i>${s.modelDates.length
-        ? `${days(s.modelDates.length)} NOAA hasn't posted yet, each counted at its newest forecast until NOAA's report replaces it` : 'NOAA has posted every day so far'}</i></li>`
-    + (s.missingDates.length ? `<li class="x"><b>${inch(0)}</b><span>NO DATA ${span(s.missingDates)}</span><i>${days(s.missingDates.length)} with no NOAA report and no forecast from this model yet, counted as no snow</i></li>` : '')
+        ? `${days(s.modelDates.length)} NOAA hasn't posted yet. Using the latest forecast until they do` : 'NOAA is all caught up'}</i></li>`
+    + (s.missingDates.length ? `<li class="x"><b>${inch(0)}</b><span>NO DATA ${span(s.missingDates)}</span><i>${days(s.missingDates.length)} with nothing from NOAA or the model. Counted as zero</i></li>` : '')
     + `</ul>`;
 }
 function renderDocsRecord() { try { renderRecord(); } catch (e) { console.error('docs record', e); } }
@@ -1178,17 +1397,74 @@ SS.on(kind => { if (kind === 'model') renderDocsRecord(); });
 renderDocsRecord();
 /*</LINKED>*/
 
+// ---------- Easter egg: the Konami code (or five quick taps on the logo) blows a short squall across the screen ----------
+const KONAMI = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'];
+let konamiAt = 0, logoTaps = [];
+addEventListener('keydown', e => {
+  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  konamiAt = key === KONAMI[konamiAt] ? konamiAt + 1 : key === KONAMI[0] ? 1 : 0;
+  if (konamiAt === KONAMI.length) { konamiAt = 0; squall(); }
+});
+document.querySelector('.brand').addEventListener('click', () => {
+  const now = Date.now(); logoTaps = logoTaps.filter(t => now - t < 2000).concat(now);
+  if (logoTaps.length >= 5) { logoTaps = []; squall(); }
+});
+function squall() {
+  if (squall.on) return; squall.on = true;
+  const toast = document.createElement('div'); toast.className = 'toast'; toast.setAttribute('role', 'status');
+  toast.textContent = '30 FREE INCHES. NOT IN THE FORECAST.'; document.body.appendChild(toast);
+  const done = () => { toast.remove(); cv && cv.remove(); squall.on = false; };
+  if (REDUCED) { setTimeout(done, 3500); return; }
+  var cv = document.createElement('canvas'); cv.id = 'squall'; cv.setAttribute('aria-hidden', 'true'); document.body.appendChild(cv);
+  const w = cv.width = Math.ceil(innerWidth / K), h = cv.height = Math.ceil(innerHeight / K), c = cv.getContext('2d');
+  const flakes = Array.from({ length: Math.round(w * h / 90) }, () => ({ x: Math.random() * w * 1.3 - w * 0.3, y: Math.random() * -h, v: 1 + Math.random() * 2.5, s: Math.random() < 0.2 ? 2 : 1 }));
+  const FRAMES = 60;                                      // 12 frames a second for 5 seconds: choppy on purpose
+  let f = 0;
+  const tick = () => {
+    c.clearRect(0, 0, w, h);
+    const keep = f < FRAMES - 12 ? 1 : (FRAMES - f) / 12;  // the last second thins out
+    flakes.forEach((p, i) => {
+      p.y += p.v; p.x += p.v * 0.6;                         // blowing in from the west-northwest, like most storms up there
+      if (p.y > h) { p.y = -2; p.x = Math.random() * w * 1.3 - w * 0.3; }
+      if (i / flakes.length < keep) { c.fillStyle = p.s > 1 ? '#ffffff' : '#f6efdc'; c.fillRect(Math.round(p.x), Math.round(p.y), p.s, p.s); }
+    });
+    if (++f < FRAMES) setTimeout(tick, 83); else done();
+  };
+  tick();
+}
+
 if (REDUCED) SS.showFull(); else SS.replay();          // the snow starts falling as the page opens
 /*<BENCH>*/setBench(wide());/*</BENCH>*/
 route();
-let last = performance.now();
+// One clock runs every page, at 30 frames a second whatever the screen's own rate, and only while something is moving: Docs is
+// still, so it stops there until the next page. Turning the mountain by hand is the one thing drawn at the screen's full rate.
+const FRAME_MS = 1000 / 30;
 function tick(now) {
-  const dt = Math.min((now - last) / 1000, 0.1); last = now;
-  SS.step(dt);
-  updateHero(dt);                                    // draws the scene only while Home is showing
-  updateAvy(dt);                                     // and the avalanche map only while it is showing
+  if (page === 'docs' && !SS.playing) { clock.running = false; return; }
   requestAnimationFrame(tick);
+  const full = page === 'mountain' && SS.mountain && SS.mountain.moving();
+  if (!full && now - clock.drawn < FRAME_MS - 3) return;
+  const dt = Math.min((now - clock.last) / 1000, 0.1); clock.last = clock.drawn = now;
+  SS.step(dt);
+  updateHero(dt);
+  if (page === 'slabs') updateAvy(dt);
+  if (page === 'mountain' && SS.mountain) SS.mountain.frame(dt);
 }
-requestAnimationFrame(tick);
-setTimeout(() => { const h = $('loadHelp'); if (h && !$('loading').classList.contains('hide')) h.style.display = 'block'; }, 9000);
+wake();
+
+// A page can be left open for days, so it looks up once a minute and whenever someone comes back to it: has midnight passed, and
+// does the server have news? It asks the server every 15 minutes, sooner on coming back or once the next run is due.
+function checkIn(maxAge) {
+  if (document.hidden) return;
+  SS.rollDay();
+  /*<LINKED>*/
+  syncRunLine();
+  const due = nextRun && Date.now() > Date.parse(nextRun) + 60e3;
+  if (SERVED && (due || Date.now() - checkedAt > maxAge)) refreshModel();
+  /*</LINKED>*/
+}
+/*<LINKED>*/const CHECK_MS = 15 * 60e3;/*</LINKED>*//*<BENCH>*/const CHECK_MS = 0;/*</BENCH>*/
+setInterval(() => checkIn(CHECK_MS), 60e3);
+document.addEventListener('visibilitychange', () => checkIn(60e3));
+addEventListener('pageshow', () => checkIn(60e3));            // also fires as the page first opens
 })();

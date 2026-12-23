@@ -2464,14 +2464,17 @@ function syncOutlook() {
 // what the page is showing: the network's live outlook, or an old one the server kept when Open-Meteo could not be reached.
 // The chip on Home says which; hovering it gives the model, when it forecast, and any input-check warning.
 const timeOf = iso => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+// A forecast is old when its run failed (the server says so) or when it is over a day old because no run ever started. The two
+// spare hours cover a nightly run that begins late.
+const OLD_MS = 26 * 3600e3, isOld = m => !!m.stale || Date.now() - Date.parse(m.issued) > OLD_MS;
 function syncModelLink() {
-  const m = SS.model, hl = $('hLink');
-  hl.classList.toggle('live', !!m && !m.stale); hl.classList.toggle('stale', !!m && !!m.stale);
+  const m = SS.model, hl = $('hLink'), old = !!m && isOld(m);
+  hl.classList.toggle('live', !!m && !old); hl.classList.toggle('stale', old);
   if (!m) return;
   const md = m.model || {}, when = m.issued ? timeOf(m.issued) : '?', s = m.sanity;
-  hl.textContent = m.stale ? 'OLD FORECAST' : 'LIVE MODEL';
+  hl.textContent = old ? 'OLD FORECAST' : 'LIVE MODEL';
   hl.title = `${md.file || 'model'} (${md.architecture || '?'}, dropout ${md.dropout}, ${md.fitValidationSplit || '?'} fit-validation years), forecast issued ${when}`
-    + (m.stale ? '. The server could not get a newer one.' : '')
+    + (old ? '. There is no newer one yet.' : '')
     + (s && s.worstDeviation > s.warnThreshold ? `. Input check: ${s.suspectFeatures.join(', ')} sit up to ${s.worstDeviation} deviations from the training data.` : '');
   syncRunLine();
 }
@@ -2481,7 +2484,7 @@ function syncRunLine() {
   const local = (d, o) => d.toLocaleString('en-US', o).toUpperCase();
   const last = new Date(m.issued), now = new Date(), next = nextRun ? new Date(nextRun) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
   line.innerHTML = `MODEL <b>${(m.model && m.model.label) || '?'}</b><br>RAN ${local(last, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`
-    + (m.stale ? ' (OLD)' : '') + ` · NEXT ${local(next, { hour: 'numeric', minute: '2-digit' })}`;
+    + (isOld(m) ? ' (OLD)' : '') + ` · NEXT ${local(next, { hour: 'numeric', minute: '2-digit' })}`;
 }
 SS.on(kind => { if (kind === 'model') syncModelLink(); });
 
@@ -3817,7 +3820,7 @@ function checkIn(maxAge) {
   if (document.hidden) return;
   SS.rollDay();
   
-  syncRunLine();
+  syncModelLink();
   const due = nextRun && Date.now() > Date.parse(nextRun) + 60e3;
   if (SERVED && (due || Date.now() - checkedAt > maxAge)) refreshModel();
   
